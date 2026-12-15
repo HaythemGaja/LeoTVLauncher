@@ -43,6 +43,12 @@ public abstract class BaseSidebarActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (HomePrefs.kidsMode(this)) {
+            // Kids mode shows only allowed apps; a stale settings-style screen must not
+            // remain reachable underneath Home.
+            finish();
+            return;
+        }
         theme = Theme.current(this);
         findViewById(R.id.sidebar_host_root).setBackgroundColor(theme.bg);
         sidebar = new Sidebar(this, sidebarBox, sidebarSelectedId(),
@@ -76,9 +82,11 @@ public abstract class BaseSidebarActivity extends Activity {
             startActivityForResult(i, REQ_EXIT_KIDS);
         } else if (action == Sidebar.ACT_SETTINGS && "settings".equals(sidebarSelectedId())) {
             // Already on a settings screen; nothing to do.
-        } else if (action == Sidebar.ACT_NOTIFICATIONS) {
+        } else if (action == Sidebar.ACT_NOTIFICATIONS
+                && !"notifications".equals(sidebarSelectedId())) {
             startActivity(new Intent(this, NotificationsActivity.class));
-        } else if (action == Sidebar.ACT_QUICK_SETTINGS) {
+        } else if (action == Sidebar.ACT_QUICK_SETTINGS
+                && !"quicksettings".equals(sidebarSelectedId())) {
             startActivity(new Intent(this, QuickSettingsActivity.class));
         } else {
             // Content views, App Lock and Kids mode all live in HomeActivity.

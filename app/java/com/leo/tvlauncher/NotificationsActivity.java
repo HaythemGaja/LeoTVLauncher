@@ -1,6 +1,5 @@
 package com.leo.tvlauncher;
 
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.text.format.DateUtils;
@@ -115,16 +114,17 @@ public class NotificationsActivity extends BaseSidebarActivity {
                     DateUtils.getRelativeTimeSpanString(
                                     n.when, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
                             .toString();
-            final String pkg = n.pkg;
-            final String label = appLabel;
+            final AppEntry entry = new AppEntry();
+            entry.pkg = n.pkg;
+            entry.label = appLabel;
             addRow(
-                    (n.title == null || n.title.isEmpty() ? label : n.title),
-                    label + "  •  " + when + (sub.isEmpty() ? "" : "\n" + sub),
+                    (n.title == null || n.title.isEmpty() ? appLabel : n.title),
+                    appLabel + "  •  " + when + (sub.isEmpty() ? "" : "\n" + sub),
                     icons.get(n.pkg),
                     new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
-                            openApp(pkg, label);
+                            Apps.openApp(NotificationsActivity.this, entry);
                         }
                     });
         }
@@ -136,21 +136,6 @@ public class NotificationsActivity extends BaseSidebarActivity {
             android.graphics.drawable.Drawable icon,
             View.OnClickListener onClick) {
         rows.addView(UtilityRows.create(this, title, sub, icon, onClick));
-    }
-
-    private void openApp(String pkg, String label) {
-        try {
-            Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
-            if (launch == null) launch = getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
-            if (launch != null) {
-                startActivity(launch);
-                HomePrefs.pushRecent(this, pkg);
-            } else {
-                Toast.makeText(this, "Can't open " + label, Toast.LENGTH_SHORT).show();
-            }
-        } catch (Exception e) {
-            Toast.makeText(this, "Can't open " + label, Toast.LENGTH_SHORT).show();
-        }
     }
 
     private void openNotifSettings() {

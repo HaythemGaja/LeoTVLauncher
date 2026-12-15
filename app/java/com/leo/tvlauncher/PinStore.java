@@ -33,8 +33,44 @@ public class PinStore {
         return stored.equals(salt + ":" + sha(salt + "|" + pin));
     }
 
+    public static final int MAX_PIN_FAILURES = 5;
+    public static final long PIN_LOCK_MS = 60000L;
+
+    /** Lock expiry for a failure count ending at {@code lastFailureMs}; 0 means no lock. */
+    public static long lockoutUntil(int failures, long lastFailureMs) {
+        return failures >= MAX_PIN_FAILURES ? lastFailureMs + PIN_LOCK_MS : 0;
+    }
+
+    /** Milliseconds left in the wrong-PIN lockout, or 0 when PIN entry is allowed. */
+    public static long lockRemainingMs(Context c) {
+        long until =
+                lockoutUntil(
+                        prefs(c).getInt("pin_fails", 0), prefs(c).getLong("pin_lock_base", 0));
+        return Math.max(0, until - System.currentTimeMillis());
+    }
+
+    /** Count one wrong main-PIN attempt; locks PIN entry after MAX_PIN_FAILURES in a row. */
+    public static void recordPinFailure(Context c) {
+        int fails = prefs(c).getInt("pin_fails", 0) + 1;
+        prefs(c)
+                .edit()
+                .putInt("pin_fails", fails)
+                .putLong("pin_lock_base", System.currentTimeMillis())
+                .apply();
+    }
+
+    public static void clearPinFailures(Context c) {
+        prefs(c).edit().putInt("pin_fails", 0).putLong("pin_lock_base", 0).apply();
+    }
+
     public static void setPin(Context c, String pin) {
-        prefs(c).edit().putString(KEY_HASH, makeHash(pin)).putInt("pin_ver", 2).apply();
+        prefs(c)
+                .edit()
+                .putString(KEY_HASH, makeHash(pin))
+                .putInt("pin_ver", 2)
+                .putInt("pin_fails", 0)
+                .putLong("pin_lock_base", 0)
+                .apply();
     }
 
     /** True when a pre-v1.7 digit PIN exists that can never be entered again. */
@@ -50,7 +86,13 @@ public class PinStore {
     }
 
     public static void clearPin(Context c) {
-        prefs(c).edit().remove(KEY_HASH).remove(KEY_SALT).apply();
+        prefs(c)
+                .edit()
+                .remove(KEY_HASH)
+                .remove(KEY_SALT)
+                .putInt("pin_fails", 0)
+                .putLong("pin_lock_base", 0)
+                .apply();
     }
 
     public static boolean checkPin(Context c, String pin) {

@@ -100,6 +100,7 @@ public class HomeActivity extends Activity {
                         }
                     }
                 });
+        theme = Theme.current(this);
         handleNavExtras(getIntent());
     }
 

@@ -31,16 +31,20 @@ public class FolderStore {
         try {
             JSONArray arr = new JSONArray(prefs(c).getString(KEY, "[]"));
             for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.getJSONObject(i);
-                Folder f = new Folder();
-                f.id = o.getString("id");
-                f.name = o.getString("name");
-                f.pin = o.isNull("pin") ? null : o.optString("pin", null);
-                JSONArray apps = o.optJSONArray("apps");
-                if (apps != null) {
-                    for (int j = 0; j < apps.length(); j++) f.apps.add(apps.getString(j));
+                try {
+                    JSONObject o = arr.getJSONObject(i);
+                    Folder f = new Folder();
+                    f.id = o.getString("id");
+                    f.name = o.getString("name");
+                    f.pin = o.isNull("pin") ? null : o.optString("pin", null);
+                    JSONArray apps = o.optJSONArray("apps");
+                    if (apps != null) {
+                        for (int j = 0; j < apps.length(); j++) f.apps.add(apps.getString(j));
+                    }
+                    out.add(f);
+                } catch (Exception ignored) {
+                    continue;
                 }
-                out.add(f);
             }
         } catch (Exception ignored) {
         }
@@ -73,7 +77,7 @@ public class FolderStore {
     public static Folder create(Context c, String name) {
         List<Folder> fs = getFolders(c);
         Folder f = new Folder();
-        f.id = "f" + System.currentTimeMillis();
+        f.id = "f" + java.util.UUID.randomUUID().toString();
         f.name = name;
         fs.add(f);
         save(c, fs);

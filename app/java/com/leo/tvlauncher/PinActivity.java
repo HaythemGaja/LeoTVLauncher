@@ -39,6 +39,7 @@ public class PinActivity extends Activity {
     private String folderId;
     private final StringBuilder pin = new StringBuilder();
     private final Handler handler = new Handler();
+    private boolean submitQueued;
 
     private TextView titleView;
     private TextView dotsView;
@@ -200,11 +201,28 @@ public class PinActivity extends Activity {
         }
     }
 
+    private boolean isVerifyMode() {
+        return mode == MODE_UNLOCK
+                || mode == MODE_VERIFY
+                || mode == MODE_UNLOCK_FOLDER
+                || mode == MODE_VERIFY_EXIT_KIDS
+                || mode == MODE_VERIFY_SETTINGS;
+    }
+
     private void onDirection(String d) {
+        if (isVerifyMode()) {
+            long remain = PinStore.lockRemainingMs(this);
+            if (remain > 0) {
+                errorView.setText(
+                        "Too many wrong tries — wait " + ((remain + 999) / 1000) + "s");
+                return;
+            }
+        }
         errorView.setText("");
         if (pin.length() < PIN_LEN) pin.append(d);
         updateDots();
-        if (pin.length() == PIN_LEN) {
+        if (pin.length() == PIN_LEN && !submitQueued) {
+            submitQueued = true;
             handler.postDelayed(
                     new Runnable() {
                         @Override
@@ -214,6 +232,15 @@ public class PinActivity extends Activity {
                     },
                     220);
         }
+    }
+
+    private void wrongPin() {
+        PinStore.recordPinFailure(this);
+        long remain = PinStore.lockRemainingMs(this);
+        fail(
+                remain > 0
+                        ? "Too many wrong tries — wait " + ((remain + 999) / 1000) + "s"
+                        : "Wrong PIN — try again");
     }
 
     private void deleteOne() {
@@ -234,8 +261,10 @@ public class PinActivity extends Activity {
     }
 
     private void submit() {
+        submitQueued = false;
         if (pin.length() != PIN_LEN) return;
         String entered = pin.toString();
+        pin.setLength(0);
         switch (mode) {
             case MODE_SET:
                 firstPin = entered;
@@ -257,6 +286,7 @@ public class PinActivity extends Activity {
                 break;
             case MODE_UNLOCK:
                 if (PinStore.checkPin(this, entered)) {
+                    PinStore.clearPinFailures(this);
                     HomePrefs.setLastUnlock(this, System.currentTimeMillis());
                     Intent launch = getPackageManager().getLaunchIntentForPackage(targetPkg);
                     if (launch == null)
@@ -269,14 +299,15 @@ public class PinActivity extends Activity {
                         Toast.makeText(this, "Can't open app", Toast.LENGTH_SHORT).show();
                     }
                 } else {
-                    fail("Wrong PIN — try again");
+                    wrongPin();
                 }
                 break;
             case MODE_VERIFY:
                 if (PinStore.checkPin(this, entered)) {
+                    PinStore.clearPinFailures(this);
                     openLockActivity();
                 } else {
-                    fail("Wrong PIN — try again");
+                    wrongPin();
                 }
                 break;
             case MODE_SET_FOLDER:
@@ -299,25 +330,28 @@ public class PinActivity extends Activity {
                 break;
             case MODE_UNLOCK_FOLDER:
                 if (FolderStore.checkPin(this, folderId, entered)) {
+                    PinStore.clearPinFailures(this);
                     openFolderActivity();
                 } else {
-                    fail("Wrong PIN — try again");
+                    wrongPin();
                 }
                 break;
             case MODE_VERIFY_EXIT_KIDS:
                 if (PinStore.checkPin(this, entered)) {
+                    PinStore.clearPinFailures(this);
                     setResult(RESULT_OK);
                     finish();
                 } else {
-                    fail("Wrong PIN — try again");
+                    wrongPin();
                 }
                 break;
             case MODE_VERIFY_SETTINGS:
                 if (PinStore.checkPin(this, entered)) {
+                    PinStore.clearPinFailures(this);
                     finish();
                     startActivity(new Intent(this, SettingsActivity.class));
                 } else {
-                    fail("Wrong PIN — try again");
+                    wrongPin();
                 }
                 break;
         }

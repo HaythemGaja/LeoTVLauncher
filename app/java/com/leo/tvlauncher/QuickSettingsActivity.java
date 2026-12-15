@@ -73,7 +73,7 @@ public class QuickSettingsActivity extends BaseSidebarActivity {
             sc("💾", "Storage", "Free space on this TV", Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
             sc("🕒", "Date & time", "Clock settings", Settings.ACTION_DATE_SETTINGS),
             sc("ℹ", "About", "Device info", Settings.ACTION_DEVICE_INFO_SETTINGS),
-            sc("💤", "Sleep TV", "Turn the screen off", "sleep"),
+            sc("💤", "Shut down TV", "Shows the shutdown prompt", "sleep"),
             sc("🔁", "Restart TV", "Reboot the device", "restart"),
         };
         int[] symbols = {
@@ -105,6 +105,8 @@ public class QuickSettingsActivity extends BaseSidebarActivity {
 
     private void onShortcut(Shortcut s) {
         if ("sleep".equals(s.action)) {
+            // ACTION_REQUEST_SHUTDOWN shows the system shutdown prompt; there is no public
+            // third-party "sleep screen" API, so the row is labelled Shut down TV.
             try {
                 // Raw action string: the constant is hidden in the SDK.
                 startActivity(new Intent("android.intent.action.ACTION_REQUEST_SHUTDOWN"));

@@ -40,6 +40,7 @@ public class SidebarCustomActivity extends BaseSidebarActivity {
         ((TextView) findViewById(R.id.settings_title)).setText("Sidebar");
         inflater = LayoutInflater.from(this);
         rows = findViewById(R.id.settings_rows);
+        findViewById(R.id.settings_category_scroll).setVisibility(View.GONE);
     }
 
     @Override

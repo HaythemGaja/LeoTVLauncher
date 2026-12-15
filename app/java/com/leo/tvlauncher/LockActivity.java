@@ -53,6 +53,10 @@ public class LockActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (HomePrefs.kidsMode(this)) {
+            finish();
+            return;
+        }
         theme = Theme.applyBase(this, (TextView) findViewById(R.id.lock_title));
         buildRows();
         rows.post(new Runnable() {

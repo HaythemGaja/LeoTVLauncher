@@ -86,6 +86,24 @@ public class FolderActivity extends BaseSidebarActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        folderId = getIntent().getStringExtra("folder_id");
+        FolderStore.Folder f = FolderStore.get(this, folderId);
+        if (f == null) {
+            finish();
+            return;
+        }
+        if (f.pin != null && !getIntent().getBooleanExtra("verified", false)) {
+            Intent i = new Intent(this, PinActivity.class);
+            i.putExtra("mode", PinActivity.MODE_UNLOCK_FOLDER);
+            i.putExtra("folder_id", folderId);
+            startActivity(i);
+            finish();
+            return;
+        }
+        theme = Theme.applyBase(this, titleView);
+        subtitleView.setTextColor(theme.text2);
+        titleView.setText(f.name);
+        buildGrid(f);
     }
 
     @Override

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build LeoTVLauncher.apk (versionCode 1 / versionName 1.0)
+# Build LeoTVLauncher.apk (versionCode 15 / versionName 2.4; keep VER_CODE/VER_NAME below in sync)
 set -e
 cd "$(dirname "$0")"
 export PATH="$PWD/../jdk/bin:$PATH"

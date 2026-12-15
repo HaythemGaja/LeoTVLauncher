@@ -51,6 +51,9 @@ public class BackupUtil {
             if (!APP_ID.equals(backup.optString("app", ""))) {
                 return "Not a Leo TV Launcher backup";
             }
+            if (backup.optInt("v", 1) != 1) {
+                return "Unsupported backup version";
+            }
             JSONObject data = backup.getJSONObject("data");
             SharedPreferences.Editor ed =
                     c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
@@ -62,8 +65,16 @@ public class BackupUtil {
                 if (v instanceof JSONArray) {
                     Set<String> s = new HashSet<>();
                     JSONArray a = (JSONArray) v;
-                    for (int i = 0; i < a.length(); i++) s.add(a.getString(i));
+                    for (int i = 0; i < a.length(); i++) {
+                        Object item = a.get(i);
+                        if (!(item instanceof String)) {
+                            return "Backup file has an unsupported value";
+                        }
+                        s.add((String) item);
+                    }
                     ed.putStringSet(k, s);
+                } else if (v instanceof JSONObject || v instanceof Double || v instanceof Float) {
+                    return "Backup file has an unsupported value";
                 } else if (v instanceof Integer) {
                     ed.putInt(k, (Integer) v);
                 } else if (v instanceof Long) {

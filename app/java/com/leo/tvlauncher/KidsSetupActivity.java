@@ -11,7 +11,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -40,7 +39,6 @@ public class KidsSetupActivity extends BaseSidebarActivity {
         list = findViewById(R.id.kids_list);
         Theme.applyBase(this, titleView);
         subtitleView.setTextColor(theme.text2);
-        buildList();
     }
 
     @Override
@@ -49,9 +47,18 @@ public class KidsSetupActivity extends BaseSidebarActivity {
         setIntent(intent);
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        theme = Theme.current(this);
+        Theme.applyBase(this, titleView);
+        subtitleView.setTextColor(theme.text2);
+        buildList();
+    }
+
     private void buildList() {
         list.removeAllViews();
-        final Set<String> allowed = new HashSet<>(HomePrefs.kidsApps(this));
+        final Set<String> allowed = new java.util.LinkedHashSet<>(HomePrefs.kidsApps(this));
         LayoutInflater inf = LayoutInflater.from(this);
         for (final AppEntry e : Apps.query(this)) {
             View row = inf.inflate(R.layout.item_lock, list, false);
@@ -85,7 +92,9 @@ public class KidsSetupActivity extends BaseSidebarActivity {
         }
         if (list.getChildCount() > 0) {
             list.post(new Runnable() {
-                @Override public void run() { list.getChildAt(0).requestFocus(); }
+                @Override public void run() {
+                    if (getCurrentFocus() == null) list.getChildAt(0).requestFocus();
+                }
             });
         }
     }

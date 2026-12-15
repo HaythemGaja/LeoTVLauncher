@@ -34,7 +34,8 @@ public class Apps {
                 String pkg = ri.activityInfo.packageName;
                 if (pkg.equals(c.getPackageName()) || !seen.add(pkg)) continue;
                 AppEntry e = new AppEntry();
-                e.label = ri.loadLabel(pm).toString();
+                CharSequence loadedLabel = ri.loadLabel(pm);
+                e.label = loadedLabel == null ? pkg : loadedLabel.toString();
                 e.pkg = pkg;
                 try {
                     e.icon = ri.loadIcon(pm);

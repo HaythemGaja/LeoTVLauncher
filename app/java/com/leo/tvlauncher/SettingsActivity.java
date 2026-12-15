@@ -650,26 +650,43 @@ public class SettingsActivity extends BaseSidebarActivity {
     }
 
     private void doBackup(android.net.Uri uri) {
+        OutputStream out = null;
         try {
-            OutputStream out = getContentResolver().openOutputStream(uri);
+            out = getContentResolver().openOutputStream(uri);
             if (out == null) throw new Exception("no stream");
             out.write(BackupUtil.export(this).toString().getBytes("UTF-8"));
             out.close();
+            out = null;
             toast("Backup saved");
         } catch (Exception e) {
             toast("Backup failed");
+        } finally {
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (Exception ignored) {
+                }
+            }
         }
     }
 
     private void doRestore(android.net.Uri uri) {
+        InputStream in = null;
         try {
-            InputStream in = getContentResolver().openInputStream(uri);
+            in = getContentResolver().openInputStream(uri);
             if (in == null) throw new Exception("no stream");
             ByteArrayOutputStream buf = new ByteArrayOutputStream();
             byte[] tmp = new byte[8192];
             int n;
-            while ((n = in.read(tmp)) > 0) buf.write(tmp, 0, n);
+            while ((n = in.read(tmp)) > 0) {
+                buf.write(tmp, 0, n);
+                if (buf.size() > 1048576) {
+                    toast("Backup file is too large");
+                    return;
+                }
+            }
             in.close();
+            in = null;
             String err = BackupUtil.importData(this, new String(buf.toByteArray(), "UTF-8"));
             if (err == null) {
                 toast("Settings restored");
@@ -680,6 +697,13 @@ public class SettingsActivity extends BaseSidebarActivity {
             }
         } catch (Exception e) {
             toast("Restore failed");
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (Exception ignored) {
+                }
+            }
         }
     }
 
@@ -824,9 +848,13 @@ public class SettingsActivity extends BaseSidebarActivity {
             if (in2 != null) in2.close();
             if (b == null) return false;
             FileOutputStream fos = new FileOutputStream(new File(getFilesDir(), "wallpaper.jpg"));
-            b.compress(Bitmap.CompressFormat.JPEG, 85, fos);
-            fos.close();
-            return true;
+            boolean saved;
+            try {
+                saved = b.compress(Bitmap.CompressFormat.JPEG, 85, fos);
+            } finally {
+                fos.close();
+            }
+            return saved;
         } catch (Exception e) {
             return false;
         }
