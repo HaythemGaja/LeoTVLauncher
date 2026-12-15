@@ -683,15 +683,14 @@ public class HomeActivity extends Activity {
                 i.putExtra("mode", PinActivity.MODE_SET);
                 startActivity(i);
             } else {
-                boolean nowLocked = !PinStore.lockedApps(this).contains(e.pkg);
-                PinStore.setLocked(this, e.pkg, nowLocked);
-                buildGrid();
-                focusTile(tileTag(e));
-                Toast.makeText(
-                                this,
-                                nowLocked ? e.label + " locked" : e.label + " unlocked",
-                                Toast.LENGTH_SHORT)
+                // Changing locks is PIN admin: verify first (the pad then opens the
+                // App Lock screen, where the toggle happens). Toggling here directly
+                // would let anyone holding the remote remove a lock with no PIN.
+                Toast.makeText(this, "Enter your PIN to manage app locks", Toast.LENGTH_SHORT)
                         .show();
+                Intent i = new Intent(this, PinActivity.class);
+                i.putExtra("mode", PinActivity.MODE_VERIFY);
+                startActivity(i);
             }
         } else if (item.equals("Create folder with this app")) {
             promptNewFolder(e);
@@ -871,6 +870,16 @@ public class HomeActivity extends Activity {
     private void showFolderMenu(final AppEntry e) {
         final FolderStore.Folder f = FolderStore.get(this, e.folderId);
         if (f == null) return;
+        if (FolderStore.hasPin(this, e.folderId)) {
+            // Rename/delete are folder admin: the folder PIN gate (which opens the
+            // folder with verified=true, where these actions also live) comes first.
+            // Showing the menu here would delete the PIN without ever asking for it.
+            Intent i = new Intent(this, PinActivity.class);
+            i.putExtra("mode", PinActivity.MODE_UNLOCK_FOLDER);
+            i.putExtra("folder_id", e.folderId);
+            startActivity(i);
+            return;
+        }
         Theme.dialog(this)
                 .setTitle(f.name)
                 .setItems(

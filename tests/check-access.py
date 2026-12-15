@@ -117,4 +117,39 @@ check(wseg.count('finally') >= 3)
 readme = (root / 'README.md').read_text()
 check('Sleep TV' not in readme)
 check('Shut down TV' in readme)
+# --- Third targeted pass (buildability, README, PIN/security) ---
+# Changing app locks from the home long-press menu is PIN admin: it must route
+# through PIN verification, never toggle the lock directly.
+home = (java / 'HomeActivity.java').read_text()
+lseg = home[home.index('item.startsWith("🔒")'):home.index('item.equals("Create folder with this app")')]
+check('PinActivity.MODE_VERIFY' in lseg)
+check('PinStore.setLocked' not in lseg)
+# The folder long-press menu (rename/delete) sits behind the folder PIN gate.
+fseg2 = home[home.index('private void showFolderMenu'):home.index('private void promptRenameFolder')]
+check('FolderStore.hasPin(this, e.folderId)' in fseg2)
+check('MODE_UNLOCK_FOLDER' in fseg2)
+# A PIN-locked boot app must not open at power-on without the PIN.
+boot = (java / 'BootReceiver.java').read_text()
+check('PinStore.lockedApps(c).contains(pkg)' in boot)
+check('HomePrefs.relockMinutes(c)' in boot)
+# PIN salts come from SecureRandom; hash tokens compare in constant time.
+check('SecureRandom' in pinstore)
+check('Math.random' not in pinstore)
+check('MessageDigest.isEqual' in pinstore)
+# Backup files never carry PIN credentials, and restore keeps the device PIN.
+check('"pin_hash".equals(e.getKey())' in backup)
+check('scrubFolderPins' in backup)
+check('remove("pin")' in backup)
+check('keepHash' in backup)
+# Android's own backup transport must not carry the PIN hash out of the app.
+check(manifest.find('application').get(ns + 'allowBackup') == 'false')
+# Clean-checkout build: SDK/JDK fallbacks, keystore creation, actionable errors.
+buildsh = (root / 'build-apk.sh').read_text()
+check('ANDROID_HOME' in buildsh)
+check('keytool -genkeypair' in buildsh)
+check('error: Android SDK build-tools 34.0.0 not found' in buildsh)
+# README matches the app: notification-access path, build fallbacks.
+check('System → Notification access' in readme)
+check('General → Notification access' not in readme)
+check('ANDROID_HOME' in readme)
 print(f'Access audit: {checks} source-level checks passed')

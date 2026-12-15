@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -20,8 +21,10 @@ public class PinStore {
 
     /** Create a portable "salt:hash" PIN token (used for the main PIN and folder PINs). */
     public static String makeHash(String pin) {
-        String salt = Long.toHexString(System.currentTimeMillis())
-                + Long.toHexString(Double.doubleToLongBits(Math.random()));
+        byte[] saltBytes = new byte[16];
+        new SecureRandom().nextBytes(saltBytes);
+        StringBuilder salt = new StringBuilder(saltBytes.length * 2);
+        for (byte b : saltBytes) salt.append(String.format("%02x", b));
         return salt + ":" + sha(salt + "|" + pin);
     }
 
@@ -30,7 +33,17 @@ public class PinStore {
         int i = stored.indexOf(':');
         if (i < 0) return false;
         String salt = stored.substring(0, i);
-        return stored.equals(salt + ":" + sha(salt + "|" + pin));
+        return equalUtf8(stored, salt + ":" + sha(salt + "|" + pin));
+    }
+
+    /** Constant-time equality for hash tokens (String.equals exits at the first mismatch). */
+    private static boolean equalUtf8(String a, String b) {
+        try {
+            return MessageDigest.isEqual(
+                    a.getBytes("UTF-8"), b.getBytes("UTF-8"));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public static final int MAX_PIN_FAILURES = 5;
@@ -100,7 +113,7 @@ public class PinStore {
         if (stored.contains(":")) return checkHash(stored, pin);
         // Legacy format from v1.0.
         String salt = prefString(c, KEY_SALT, "");
-        return !stored.isEmpty() && stored.equals(sha(salt + "|" + pin));
+        return !stored.isEmpty() && equalUtf8(stored, sha(salt + "|" + pin));
     }
 
     public static Set<String> lockedApps(Context c) {

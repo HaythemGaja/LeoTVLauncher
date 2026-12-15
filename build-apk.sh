@@ -2,13 +2,46 @@
 # Build LeoTVLauncher.apk (versionCode 15 / versionName 2.4; keep VER_CODE/VER_NAME below in sync)
 set -e
 cd "$(dirname "$0")"
-export PATH="$PWD/../jdk/bin:$PATH"
 
-BT="$PWD/../sdk/build-tools/34.0.0"
-PLAT="$PWD/../sdk/platforms/android-34/android.jar"
+# Toolchain locations: sibling ../sdk + ../jdk are canonical (CI and the owner's
+# layout). ANDROID_HOME/ANDROID_SDK_ROOT and JAVA_HOME are the fallbacks, so a
+# plain checkout with the SDK/JDK installed anywhere builds with no symlinks.
+if [ -x "$PWD/../sdk/build-tools/34.0.0/aapt2" ]; then
+  SDK_DIR="$PWD/../sdk"
+elif [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/build-tools/34.0.0/aapt2" ]; then
+  SDK_DIR="$ANDROID_HOME"
+elif [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -x "$ANDROID_SDK_ROOT/build-tools/34.0.0/aapt2" ]; then
+  SDK_DIR="$ANDROID_SDK_ROOT"
+else
+  echo "error: Android SDK build-tools 34.0.0 not found." >&2
+  echo "Install the SDK and set ANDROID_HOME, or symlink it next to this repo: ln -s /path/to/sdk ../sdk" >&2
+  exit 1
+fi
+BT="$SDK_DIR/build-tools/34.0.0"
+PLAT="$SDK_DIR/platforms/android-34/android.jar"
+
+if [ -x "$PWD/../jdk/bin/javac" ]; then
+  export PATH="$PWD/../jdk/bin:$PATH"
+elif [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ]; then
+  export PATH="$JAVA_HOME/bin:$PATH"
+fi
+for tool in javac keytool zip; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "error: $tool not found on PATH. Install a JDK (and the zip package) or set JAVA_HOME." >&2
+    exit 1
+  }
+done
+
 APP="$PWD/app"
 OUT="$PWD/build/out"
 KEYSTORE="$PWD/../debug.keystore"
+if [ ! -f "$KEYSTORE" ]; then
+  echo "No debug keystore at $KEYSTORE — creating a standard debug key (password: android)."
+  keytool -genkeypair -noprompt -keystore "$KEYSTORE" \
+    -storepass android -keypass android -alias androiddebugkey \
+    -dname 'CN=Android Debug,O=Android,C=US' \
+    -keyalg RSA -keysize 2048 -validity 10000
+fi
 APK_NAME="LeoTVLauncher.apk"
 VER_CODE=15
 VER_NAME="2.4"

@@ -398,3 +398,201 @@ Host tests are layout arithmetic and source-structure checks, plus a
 compile/sign/align build — they are not device evidence. The first
 pass's unverified list also still applies.
 
+---
+
+# CHANGES-EMBER — third targeted pass (buildability, README, PIN/security)
+
+Date: 15 Dec 2026. Scope: themes only — clean-checkout buildability, README
+accuracy, security (PIN gating on every entry point including
+notifications/deep links, exported components, credential storage). The
+first- and second-pass sections above stand; nothing in them was redone.
+Same rules: evidence before fix, smallest correct change, no commit, no
+push, no emulator, no keystore or build output left in the tree.
+
+## Results at a glance
+
+- Baseline (tree as found): TileMetricsTest 683 assertions passed;
+  check-access.py 70 checks passed; check-home-glass.py 24 checks passed.
+  Clean-copy `./build-apk.sh` failed immediately (aapt2 path error, below).
+- After fixes: TileMetricsTest 683 assertions passed; check-access.py
+  90 checks passed (20 new pins); check-home-glass.py 24 checks passed;
+  clean build in /tmp OK (345,473 bytes, signed, zipaligned) using only
+  `ANDROID_HOME`/`JAVA_HOME` fallbacks and an auto-created keystore.
+- Negative probe: the extended check-access.py against a pristine
+  pre-pass-3 copy fails with AssertionError (exit 1), so the new pins bite.
+
+## Fixes applied
+
+1. **Home long-press could remove an app lock with no PIN.**
+   `HomeActivity.onOrganizeItem` toggled `PinStore.setLocked` directly, so
+   long-press → "🔓 Unlock app" silently unlocked any locked app for anyone
+   holding the remote. The lock item now routes through
+   `PinActivity.MODE_VERIFY` (which opens the PIN-gated App Lock screen,
+   where toggles already lived), with a short toast. The no-PIN-yet path
+   (open MODE_SET) is unchanged.
+
+2. **Folder long-press menu bypassed the folder PIN.**
+   `HomeActivity.showFolderMenu` offered Rename/Delete folder with no
+   folder-PIN check; deleting a pinned folder destroyed its PIN protection
+   without ever asking. Pinned folders now route through
+   `PinActivity.MODE_UNLOCK_FOLDER` first (success opens the verified
+   folder screen, where rename/delete also exist behind the gate).
+   Unpinned folders keep the direct menu.
+
+3. **Boot receiver opened a PIN-locked boot app at power-on** (recorded as
+   found-not-fixed in pass 2; fixed here under the every-entry-point
+   theme). `BootReceiver` now applies the same check as `Apps.openApp`:
+   when the boot app is PIN-locked and the re-lock window has expired
+   (or is "always ask", or the clock jumped backwards), the launch is
+   skipped and the TV boots to Leo home; inside the window it launches
+   as before. No recent is recorded for a skipped launch.
+
+4. **Credential storage in `PinStore`.** Salts came from
+   `currentTimeMillis` + `Math.random` (predictable, low entropy); they
+   now come from `SecureRandom` (16 bytes, hex). Hash-token comparison
+   used `String.equals`; `checkHash` and the legacy v1.0 check now use
+   constant-time `MessageDigest.isEqual`. Token format is unchanged, so
+   existing stored PINs and folder PINs still verify (host-probed below).
+   The 256-combination PIN space itself is unchanged (pass 1 item): this
+   hardens storage, it does not make offline brute force of 256 values
+   slower in any meaningful way.
+
+5. **Backup files carried PIN credentials.** `BackupUtil.export` dumped
+   the whole preferences file, including `pin_hash`/`pin_salt` and, inside
+   `folders_json`, every folder PIN — anyone holding the JSON could
+   brute-force the 4-arrow PINs offline instantly. Export now skips the
+   PIN keys and strips each folder's `pin` field (fail-closed: unreadable
+   `folders_json` is omitted rather than exported). `importData` keeps
+   the device's installed main PIN across the restore `clear()` (and
+   ignores any PIN hash in the file, including from older backups), so a
+   restore can neither wipe nor install a main PIN. Changed consequence,
+   disclosed: restoring a new-format backup leaves folders without PINs
+   until they are set again; folder PINs inside an older (pre-fix) backup
+   still restore, because that file is the user's explicit choice (the
+   pass-1 trust model for restore direction is unchanged).
+
+6. **Android backup transport could carry the PIN hash off-device.**
+   The manifest had no `allowBackup` (default true), so Auto Backup / adb
+   backup could extract the preferences including the PIN hash. Now
+   `android:allowBackup="false"`. The in-app JSON backup is unaffected
+   (and credential-free per fix 5). No `dataExtractionRules` were added;
+   device-to-device transfer rules were left alone as beyond the smallest
+   change.
+
+7. **Clean-checkout build failed cryptically.** Evidence: a copy with no
+   sibling `../sdk` died at line 20 with
+   `../sdk/build-tools/34.0.0/aapt2: No such file or directory`; with
+   `../sdk`+`../jdk` but no `../debug.keystore` it compiled everything,
+   then died in apksigner with a FileNotFound stack trace. README named
+   the sibling paths but never said how to create the keystore (or its
+   `android` password). `build-apk.sh` now resolves the SDK as
+   sibling `../sdk`, else `$ANDROID_HOME`, else `$ANDROID_SDK_ROOT`; the
+   JDK as sibling `../jdk`, else `$JAVA_HOME`, else PATH; preflights
+   `javac`/`keytool`/`zip` with an actionable error; and creates
+   `../debug.keystore` with keytool (same parameters as the CI workflow)
+   when missing, saying so. With no SDK anywhere it exits 1 with "Install
+   the SDK and set ANDROID_HOME, or symlink it…". Owner and CI layouts
+   are unchanged: siblings still win and an existing keystore is never
+   regenerated.
+
+8. **README accuracy.** Notification-access path corrected from
+   "Settings → General → Notification access" (no such category exists)
+   to "Leo Settings → System → Notification access"; the notifications
+   bullet now says PIN-locked apps still ask for the PIN (pass-1 fix 1);
+   "Stays visible on every screen" corrected to "Home and the
+   settings-style screens" (the PIN pad and App Lock screens have no
+   sidebar); the backup bullet notes PINs are never included in a backup
+   file; the build paragraph documents the env fallbacks, the `zip`
+   requirement, and keystore auto-creation, and qualifies the
+   update-install claim to "signed with the same key" (a fresh CI key
+   still cannot update-install over a local build — pass-1 item,
+   unchanged).
+
+9. **Tests extended.** `tests/check-access.py` gained 20 source-level
+   checks pinning fixes 1–8 (long-press verify routing and no direct
+   toggle, folder-menu gate, boot lock check, SecureRandom/no-Math.random/
+   constant-time compare, backup skip/scrub/preserve, `allowBackup`,
+   build fallbacks/keytool/error text, README paths). 70 checks became
+   90 checks, all passing.
+
+## Found, not fixed (with mechanism)
+
+New in this pass; the pass 1/2 lists still stand as written there.
+
+- **Kids-mode tile taps skip the app PIN.** `HomeActivity.handleTileClick`
+  calls `Apps.launch` directly in kids mode (deliberate comment: allowed
+  apps open directly). A contradictory setup — an app both PIN-locked and
+  kids-allowed — opens PIN-free for a kid. The allowlist is parent-chosen
+  behind the PIN-gated exit, so this is disclosed rather than changed;
+  PIN-prompting kids for approved apps is a product call.
+- **Exported `HomeActivity` honors nav extras from any app.** Another
+  installed app can explicit-start Leo's exported home screen with
+  `EXTRA_VIEW`/`EXTRA_ACTION` extras (the internal `goTo` mechanism):
+  switch views, open Notifications/Quick settings, or trigger kids-mode
+  entry — nuisance, but no PIN bypass: locked apps still go through
+  `Apps.openApp`, Settings self-gates (pass 2), folders self-gate, and
+  exiting kids still needs the PIN. Started-activity extras carry no
+  trustworthy caller identity, so there is no small correct filter;
+  left.
+- **Deep links: none exist.** No `VIEW`/`BROWSABLE` intent filters, no
+  `<data>` elements, no widget/provider surfaces. The only exported
+  components are `HomeActivity` (required for a launcher) and
+  `BootReceiver` (required; `BOOT_COMPLETED` is a protected broadcast).
+  Every other activity and `NotifListener` are `exported=false`
+  (re-verified against the manifest this pass) — no change needed.
+- **Notifications entry point re-verified.** Taps route through
+  `Apps.openApp` (pass 1); no direct launch calls remain in
+  `NotificationsActivity`. The screen itself (list + Clear all) is not
+  PIN-gated by design — only opening a locked app is.
+- **PIN space / stretching / wall-clock items from passes 1–2 unchanged.**
+  Fix 4 improves salt entropy and comparison timing only; anyone copying
+  the preferences file can still test all 256 arrow PINs offline. A
+  longer PIN or a KDF is a product decision, not a smallest fix.
+
+## Verification (exact)
+
+Commands run on this machine (JDK 17 at ~/jdks/jdk17; Android SDK at
+~/Android/Sdk with build-tools 34.0.0 and platform android-34):
+
+- Baseline, before fixes: `bash tests/run-tests.sh` → 683 assertions
+  passed; `python3 tests/check-access.py` → 70 checks passed;
+  `python3 tests/check-home-glass.py` → 24 checks passed. Clean-copy
+  probes in /tmp: (a) no siblings → `./build-apk.sh` fails at aapt2
+  compile with the raw missing-path error; (b) `../sdk`+`../jdk`
+  symlinks, no keystore → compiles, then apksigner dies with a
+  FileNotFound stack trace loading the missing keystore.
+- After fixes, in the real tree: `bash tests/run-tests.sh` → 683
+  assertions passed; `python3 tests/check-access.py` → 90 checks passed;
+  `python3 tests/check-home-glass.py` → 24 checks passed.
+- Negative probe: extended check-access.py against the pristine
+  pre-pass-3 copy in /tmp fails with AssertionError (exit 1).
+- Clean build: /tmp copy with no sibling symlinks, minimal PATH,
+  `ANDROID_HOME`/`JAVA_HOME` only → keystore auto-created, BUILD OK,
+  apksigner verify OK (CN=Android Debug), zipalign OK, 345,473 bytes;
+  built dex contains `SecureRandom`. No-SDK run exits 1 with the new
+  actionable message. The sibling-symlink layout (CI/owner) was not
+  re-run this pass beyond probe (b)'s compile; resolution order keeps
+  siblings first by construction.
+- PIN host probe (throwaway /tmp, android.jar stubs, pure statics):
+  two `makeHash` tokens differ (random salt, 32-hex-char salt),
+  round-trip verifies, wrong PIN rejected, a hand-built old-format
+  token still verifies, null/no-colon rejected — all passed.
+- Build artifacts and generated keystores exist only under /tmp. The
+  repo tree contains no build output and no keystore (verified by
+  listing). Nothing was committed.
+
+## Unverified plainly
+
+Everything needing an Android runtime is unverified: no emulator was
+started (per instructions) and no TV was available. Specifically
+unverified for this pass: the long-press lock item showing the PIN pad
+and landing in App Lock on device; a pinned folder's long-press showing
+the folder PIN pad; boot with a locked boot app staying on Leo home
+(and launching inside the re-lock window); backup export file contents
+on device (no pin keys, no folder pins) and restore keeping the device
+PIN (pinned at source level; SharedPreferences behavior is stub-only on
+host); `allowBackup=false` side effects on TV backup transports; the
+auto-created keystore updating an existing install; visuals and focus
+behavior after every fix. Earlier passes' unverified lists also still
+apply.
+

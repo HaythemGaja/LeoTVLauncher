@@ -16,6 +16,13 @@ public class BootReceiver extends BroadcastReceiver {
         String pkg = HomePrefs.bootApp(c);
         if (pkg == null || pkg.isEmpty()) return;
         if (!Apps.isDefaultHome(c)) return;
+        // A PIN-locked boot app must not open at power-on without the PIN. Honor the
+        // same re-lock window as Apps.openApp; outside it, boot to Leo home instead.
+        if (PinStore.hasPin(c) && PinStore.lockedApps(c).contains(pkg)) {
+            int mins = HomePrefs.relockMinutes(c);
+            long idle = System.currentTimeMillis() - HomePrefs.lastUnlock(c);
+            if (mins <= 0 || idle < 0 || idle > mins * 60000L) return;
+        }
         try {
             Intent launch = c.getPackageManager().getLaunchIntentForPackage(pkg);
             if (launch == null)
