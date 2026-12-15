@@ -293,8 +293,12 @@ public class PinActivity extends Activity {
                         launch = getPackageManager().getLeanbackLaunchIntentForPackage(targetPkg);
                     finish();
                     if (launch != null) {
-                        startActivity(launch);
-                        HomePrefs.pushRecent(this, targetPkg);
+                        try {
+                            startActivity(launch);
+                            HomePrefs.pushRecent(this, targetPkg);
+                        } catch (Exception ex) {
+                            Toast.makeText(this, "Can't open app", Toast.LENGTH_SHORT).show();
+                        }
                     } else {
                         Toast.makeText(this, "Can't open app", Toast.LENGTH_SHORT).show();
                     }
@@ -349,7 +353,9 @@ public class PinActivity extends Activity {
                 if (PinStore.checkPin(this, entered)) {
                     PinStore.clearPinFailures(this);
                     finish();
-                    startActivity(new Intent(this, SettingsActivity.class));
+                    Intent settings = new Intent(this, SettingsActivity.class);
+                    settings.putExtra("verified", true);
+                    startActivity(settings);
                 } else {
                     wrongPin();
                 }
@@ -361,6 +367,12 @@ public class PinActivity extends Activity {
         errorView.setText(msg);
         pin.setLength(0);
         updateDots();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
     }
 
     private void openLockActivity() {

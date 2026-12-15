@@ -105,8 +105,34 @@ public class Theme {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    // Wrong-typed values (e.g. from a restored backup) fall back to the default
+    // instead of throwing ClassCastException on every screen build.
+    private static String prefString(Context c, String k, String def) {
+        try {
+            return prefs(c).getString(k, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    private static int prefInt(Context c, String k, int def) {
+        try {
+            return prefs(c).getInt(k, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    private static boolean prefBool(Context c, String k, boolean def) {
+        try {
+            return prefs(c).getBoolean(k, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
     public static Theme current(Context c) {
-        String id = prefs(c).getString(KEY_THEME, "midnight");
+        String id = prefString(c, KEY_THEME, "midnight");
         for (Theme t : PRESETS) if (t.id.equals(id)) return t;
         return PRESETS[0];
     }
@@ -116,7 +142,7 @@ public class Theme {
     }
 
     public static String iconShape(Context c) {
-        return prefs(c).getString(KEY_SHAPE, "rounded");
+        return prefString(c, KEY_SHAPE, "rounded");
     }
 
     public static void setIconShape(Context c, String shape) {
@@ -124,7 +150,7 @@ public class Theme {
     }
 
     public static int iconSizeDp(Context c) {
-        return prefs(c).getInt("icon_size", 72);
+        return prefInt(c, "icon_size", 72);
     }
 
     public static void setIconSizeDp(Context c, int dp) {
@@ -132,7 +158,7 @@ public class Theme {
     }
 
     public static int labelSizeSp(Context c) {
-        int v = prefs(c).getInt("label_size", -1);
+        int v = prefInt(c, "label_size", -1);
         if (v > 0) return v;
         // Auto: follow the icon size, clamped to readable bounds.
         int iconDp = iconSizeDp(c);
@@ -144,7 +170,7 @@ public class Theme {
     }
 
     public static boolean labelSizeAuto(Context c) {
-        return prefs(c).getInt("label_size", -1) <= 0;
+        return prefInt(c, "label_size", -1) <= 0;
     }
 
     public static int dp(Context c, int dp) {
@@ -183,7 +209,7 @@ public class Theme {
     }
 
     public static boolean reducedMotion(Context c) {
-        if (prefs(c).getBoolean("reduce_motion", false)) return true;
+        if (prefBool(c, "reduce_motion", false)) return true;
         try {
             return android.provider.Settings.Global.getFloat(
                             c.getContentResolver(),

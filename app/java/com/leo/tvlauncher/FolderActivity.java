@@ -109,6 +109,7 @@ public class FolderActivity extends BaseSidebarActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (isFinishing() || titleView == null) return;
         FolderStore.Folder f = FolderStore.get(this, folderId);
         if (f == null) {
             finish();

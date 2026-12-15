@@ -8,7 +8,7 @@ A simple Android TV launcher with a Roku-style left sidebar. Plain Java, no Grad
 
 - **Sidebar navigation** — Home, Favorites, Recent, Folders, 🔔 Notifications, ⚡ Quick settings, App Lock, Kids mode, Settings. Stays visible on every screen, scrolls, and shows a live clock/date.
 - **Notifications tab** — the TV's notifications, newest first; tap one to open its app. Needs notification access (Settings → General → Notification access).
-- **Quick settings** — one-press shortcuts to Wi-Fi, Display, Sound, Storage, Date & time, About, plus Sleep TV and Restart TV.
+- **Quick settings** — one-press shortcuts to Wi-Fi, Display, Sound, Storage, Date & time, About, plus Shut down TV and Restart TV.
 - **Auto-create folders** — sorts apps into 🎬 Video / 🎵 Music / 🎮 Games / 🛠 Tools, with a preview first.
 - **Arrow PIN** — 4-press D-pad PIN to lock apps, folders, and Settings itself.
 - **Kids mode** — only the apps you allow, PIN to exit.

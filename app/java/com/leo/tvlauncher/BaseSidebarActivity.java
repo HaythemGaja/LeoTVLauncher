@@ -49,6 +49,7 @@ public abstract class BaseSidebarActivity extends Activity {
             finish();
             return;
         }
+        if (sidebarBox == null) return; // Subclass finished in onCreate before setting content.
         theme = Theme.current(this);
         findViewById(R.id.sidebar_host_root).setBackgroundColor(theme.bg);
         sidebar = new Sidebar(this, sidebarBox, sidebarSelectedId(),

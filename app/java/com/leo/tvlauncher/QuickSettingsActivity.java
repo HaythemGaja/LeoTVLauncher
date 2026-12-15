@@ -44,6 +44,7 @@ public class QuickSettingsActivity extends BaseSidebarActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (isFinishing()) return;
         theme = Theme.applyBase(this, (TextView) findViewById(R.id.settings_title));
         buildRows();
         rows.post(new Runnable() {

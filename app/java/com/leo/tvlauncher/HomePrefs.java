@@ -21,6 +21,49 @@ public class HomePrefs {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    // A restored backup (or a future type change) can store a key with the wrong
+    // type; reads fall back to the default instead of throwing ClassCastException
+    // on every launch and bricking the home screen.
+    private static String prefString(Context c, String k, String def) {
+        try {
+            return p(c).getString(k, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    private static int prefInt(Context c, String k, int def) {
+        try {
+            return p(c).getInt(k, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    private static long prefLong(Context c, String k, long def) {
+        try {
+            return p(c).getLong(k, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    private static boolean prefBool(Context c, String k, boolean def) {
+        try {
+            return p(c).getBoolean(k, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    private static Set<String> prefStringSet(Context c, String k) {
+        try {
+            return new HashSet<>(p(c).getStringSet(k, new HashSet<String>()));
+        } catch (ClassCastException e) {
+            return new HashSet<>();
+        }
+    }
+
     public static List<String> getList(Context c, String key) {
         List<String> out = new ArrayList<>();
         try {
@@ -59,7 +102,7 @@ public class HomePrefs {
 
     // --- Hidden ---
     public static Set<String> hidden(Context c) {
-        return new HashSet<>(p(c).getStringSet("hidden", new HashSet<String>()));
+        return prefStringSet(c, "hidden");
     }
 
     public static void setHidden(Context c, String pkg, boolean hide) {
@@ -83,14 +126,14 @@ public class HomePrefs {
 
     // --- Re-lock timer (minutes, 0 = always ask) ---
     public static int relockMinutes(Context c) {
-        return p(c).getInt("relock_min", 0);
+        return prefInt(c, "relock_min", 0);
     }
     public static void setRelockMinutes(Context c, int m) {
         p(c).edit().putInt("relock_min", m).apply();
     }
 
     public static long lastUnlock(Context c) {
-        return p(c).getLong("last_unlock", 0);
+        return prefLong(c, "last_unlock", 0);
     }
 
     public static void setLastUnlock(Context c, long t) {
@@ -99,7 +142,7 @@ public class HomePrefs {
 
     // --- Wallpaper ---
     public static boolean wallpaperCustom(Context c) {
-        return "custom".equals(p(c).getString("wallpaper", "theme"));
+        return "custom".equals(prefString(c, "wallpaper", "theme"));
     }
 
     public static void setWallpaperMode(Context c, String mode) {
@@ -108,7 +151,7 @@ public class HomePrefs {
 
     // --- Kids mode ---
     public static boolean kidsMode(Context c) {
-        return p(c).getBoolean("kids_mode", false);
+        return prefBool(c, "kids_mode", false);
     }
 
     public static void setKidsMode(Context c, boolean on) {
@@ -185,7 +228,7 @@ public class HomePrefs {
     }
 
     public static Set<String> sidebarHidden(Context c) {
-        return new HashSet<>(p(c).getStringSet("sidebar_hidden", new HashSet<String>()));
+        return prefStringSet(c, "sidebar_hidden");
     }
 
     public static void setSidebarHidden(Context c, String id, boolean hide) {
@@ -197,7 +240,7 @@ public class HomePrefs {
 
     // --- Lock Settings behind the PIN ---
     public static boolean settingsLocked(Context c) {
-        return p(c).getBoolean("settings_lock", false);
+        return prefBool(c, "settings_lock", false);
     }
 
     public static void setSettingsLocked(Context c, boolean v) {
@@ -206,7 +249,7 @@ public class HomePrefs {
 
     // --- App to open on TV boot (null = none) ---
     public static String bootApp(Context c) {
-        return p(c).getString("boot_app", null);
+        return prefString(c, "boot_app", null);
     }
 
     public static void setBootApp(Context c, String pkg) {

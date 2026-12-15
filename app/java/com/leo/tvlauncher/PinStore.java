@@ -45,13 +45,13 @@ public class PinStore {
     public static long lockRemainingMs(Context c) {
         long until =
                 lockoutUntil(
-                        prefs(c).getInt("pin_fails", 0), prefs(c).getLong("pin_lock_base", 0));
+                        prefInt(c, "pin_fails", 0), prefLong(c, "pin_lock_base", 0));
         return Math.max(0, until - System.currentTimeMillis());
     }
 
     /** Count one wrong main-PIN attempt; locks PIN entry after MAX_PIN_FAILURES in a row. */
     public static void recordPinFailure(Context c) {
-        int fails = prefs(c).getInt("pin_fails", 0) + 1;
+        int fails = prefInt(c, "pin_fails", 0) + 1;
         prefs(c)
                 .edit()
                 .putInt("pin_fails", fails)
@@ -75,7 +75,7 @@ public class PinStore {
 
     /** True when a pre-v1.7 digit PIN exists that can never be entered again. */
     public static boolean needsMigration(Context c) {
-        return hasPin(c) && prefs(c).getInt("pin_ver", 1) < 2;
+        return hasPin(c) && prefInt(c, "pin_ver", 1) < 2;
     }
 
     /** One-time reset: drops the old digit PIN and old folder PINs. Keeps the locked-app list. */
@@ -96,16 +96,15 @@ public class PinStore {
     }
 
     public static boolean checkPin(Context c, String pin) {
-        SharedPreferences p = prefs(c);
-        String stored = p.getString(KEY_HASH, "");
+        String stored = prefString(c, KEY_HASH, "");
         if (stored.contains(":")) return checkHash(stored, pin);
         // Legacy format from v1.0.
-        String salt = p.getString(KEY_SALT, "");
+        String salt = prefString(c, KEY_SALT, "");
         return !stored.isEmpty() && stored.equals(sha(salt + "|" + pin));
     }
 
     public static Set<String> lockedApps(Context c) {
-        return new HashSet<>(prefs(c).getStringSet(KEY_LOCKED, new HashSet<String>()));
+        return prefStringSet(c, KEY_LOCKED);
     }
 
     public static void setLocked(Context c, String pkg, boolean locked) {
@@ -116,6 +115,40 @@ public class PinStore {
 
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    // Wrong-typed values (e.g. from a restored backup) fall back to the default
+    // instead of throwing ClassCastException during PIN checks.
+    private static String prefString(Context c, String k, String def) {
+        try {
+            return prefs(c).getString(k, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    private static int prefInt(Context c, String k, int def) {
+        try {
+            return prefs(c).getInt(k, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    private static long prefLong(Context c, String k, long def) {
+        try {
+            return prefs(c).getLong(k, def);
+        } catch (ClassCastException e) {
+            return def;
+        }
+    }
+
+    private static Set<String> prefStringSet(Context c, String k) {
+        try {
+            return new HashSet<>(prefs(c).getStringSet(k, new HashSet<String>()));
+        } catch (ClassCastException e) {
+            return new HashSet<>();
+        }
     }
 
     private static String sha(String s) {

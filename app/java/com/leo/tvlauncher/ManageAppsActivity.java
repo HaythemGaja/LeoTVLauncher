@@ -44,6 +44,7 @@ public class ManageAppsActivity extends BaseSidebarActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (isFinishing()) return;
         theme = Theme.applyBase(this, (TextView) findViewById(R.id.settings_title));
         buildRows();
         rows.post(new Runnable() {
@@ -56,6 +57,7 @@ public class ManageAppsActivity extends BaseSidebarActivity {
     }
 
     private void buildRows() {
+        int focusIndex = rows.indexOfChild(getCurrentFocus());
         rows.removeAllViews();
         List<AppEntry> apps = Apps.query(this);
         for (final AppEntry e : apps) {
@@ -83,6 +85,9 @@ public class ManageAppsActivity extends BaseSidebarActivity {
             state.setText(sb.toString());
             state.setTextColor(theme.text2);
             rows.addView(v);
+        }
+        if (focusIndex >= 0 && focusIndex < rows.getChildCount()) {
+            rows.getChildAt(focusIndex).requestFocus();
         }
     }
 

@@ -71,4 +71,50 @@ check('HomePrefs.kidsMode(this)' in (java / 'LockActivity.java').read_text())
 folder = (java / 'FolderActivity.java').read_text()
 seg = folder[folder.index('protected void onNewIntent'):]
 check('folderId = getIntent().getStringExtra("folder_id")' in seg)
+# --- Second fresh-eyes pass ---
+# SettingsActivity self-gates on the PIN lock (the kids-mode shortcut used to
+# open it directly); PinActivity marks the verified entry that opens it.
+check('getBooleanExtra("verified", false)' in settings)
+check('MODE_VERIFY_SETTINGS' in settings)
+check(pinactivity.count('putExtra("verified", true)') >= 3)
+check('sidebarBox == null' in base)
+# Subclasses must not keep building rows after the base class finished them
+# (kids mode, folder PIN gate, settings PIN gate).
+for name in ['SettingsActivity.java', 'ManageAppsActivity.java',
+             'SidebarCustomActivity.java', 'KidsSetupActivity.java',
+             'NotificationsActivity.java', 'QuickSettingsActivity.java']:
+    check('if (isFinishing()) return;' in (java / name).read_text())
+check('titleView == null' in folder)
+# Wrong-typed prefs values (restored backup) must fall back, not crash-loop.
+homeprefs = (java / 'HomePrefs.java').read_text()
+check('catch (ClassCastException' in homeprefs)
+check('prefBool(c, "kids_mode", false)' in homeprefs)
+theme = (java / 'Theme.java').read_text()
+check('catch (ClassCastException' in theme)
+check('prefInt(c, "icon_size", 72)' in theme)
+check('catch (ClassCastException' in pinstore)
+check('prefStringSet(c, KEY_LOCKED)' in pinstore)
+# Stale tiles whose app vanished must toast, not crash; the query skips
+# resolve results without activity info.
+apps_src = (java / 'Apps.java').read_text()
+check('ri.activityInfo == null' in apps_src)
+check('catch (Exception ex)' in apps_src)
+check('catch (Exception ex)' in pinactivity)
+# A backwards clock jump re-asks for the PIN instead of extending the window.
+check('idle < 0' in apps_src)
+# One bad package entry must not drop the whole folder.
+fseg = folderstore[folderstore.index('JSONArray apps'):folderstore.index('out.add(f)')]
+check('try {' in fseg)
+# In-place row rebuilds keep the focused row position.
+for name in ['ManageAppsActivity.java', 'SidebarCustomActivity.java',
+             'NotificationsActivity.java']:
+    check('indexOfChild(getCurrentFocus())' in (java / name).read_text())
+# A queued PIN submit must not fire after the PIN screen is destroyed.
+check('removeCallbacksAndMessages' in pinactivity)
+# Wallpaper picker streams close even when decoding throws.
+wseg = settings[settings.index('private boolean saveWallpaper'):]
+check(wseg.count('finally') >= 3)
+readme = (root / 'README.md').read_text()
+check('Sleep TV' not in readme)
+check('Shut down TV' in readme)
 print(f'Access audit: {checks} source-level checks passed')

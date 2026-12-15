@@ -46,6 +46,7 @@ public class SidebarCustomActivity extends BaseSidebarActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (isFinishing()) return;
         theme = Theme.applyBase(this, (TextView) findViewById(R.id.settings_title));
         buildRows();
         rows.post(new Runnable() {
@@ -58,6 +59,7 @@ public class SidebarCustomActivity extends BaseSidebarActivity {
     }
 
     private void buildRows() {
+        int focusIndex = rows.indexOfChild(getCurrentFocus());
         rows.removeAllViews();
         final List<String> order = new ArrayList<>(HomePrefs.sidebarOrder(this));
         final Set<String> hidden = HomePrefs.sidebarHidden(this);
@@ -82,6 +84,9 @@ public class SidebarCustomActivity extends BaseSidebarActivity {
             state.setText(hidden.contains(id) ? "hidden" : "shown");
             state.setTextColor(theme.text2);
             rows.addView(v);
+        }
+        if (focusIndex >= 0 && focusIndex < rows.getChildCount()) {
+            rows.getChildAt(focusIndex).requestFocus();
         }
     }
 

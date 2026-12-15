@@ -50,6 +50,7 @@ public class KidsSetupActivity extends BaseSidebarActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (isFinishing()) return;
         theme = Theme.current(this);
         Theme.applyBase(this, titleView);
         subtitleView.setTextColor(theme.text2);

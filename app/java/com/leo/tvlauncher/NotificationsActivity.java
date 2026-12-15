@@ -40,6 +40,7 @@ public class NotificationsActivity extends BaseSidebarActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (isFinishing()) return;
         theme = Theme.applyBase(this, (TextView) findViewById(R.id.settings_title));
         buildRows();
         rows.post(
@@ -54,6 +55,7 @@ public class NotificationsActivity extends BaseSidebarActivity {
     }
 
     private void buildRows() {
+        int focusIndex = rows.indexOfChild(getCurrentFocus());
         rows.removeAllViews();
         if (!NotifListener.isEnabled(this)) {
             addRow(
@@ -66,11 +68,13 @@ public class NotificationsActivity extends BaseSidebarActivity {
                             openNotifSettings();
                         }
                     });
+            restoreFocus(focusIndex);
             return;
         }
         List<NotifListener.Note> notes = NotifListener.notes();
         if (notes.isEmpty()) {
             addRow("No notifications", "New notifications will appear here.", null, null);
+            restoreFocus(focusIndex);
             return;
         }
         addRow(
@@ -127,6 +131,13 @@ public class NotificationsActivity extends BaseSidebarActivity {
                             Apps.openApp(NotificationsActivity.this, entry);
                         }
                     });
+        }
+        restoreFocus(focusIndex);
+    }
+
+    private void restoreFocus(int focusIndex) {
+        if (focusIndex >= 0 && focusIndex < rows.getChildCount()) {
+            rows.getChildAt(focusIndex).requestFocus();
         }
     }
 

@@ -39,7 +39,12 @@ public class FolderStore {
                     f.pin = o.isNull("pin") ? null : o.optString("pin", null);
                     JSONArray apps = o.optJSONArray("apps");
                     if (apps != null) {
-                        for (int j = 0; j < apps.length(); j++) f.apps.add(apps.getString(j));
+                        for (int j = 0; j < apps.length(); j++) {
+                            try {
+                                f.apps.add(apps.getString(j));
+                            } catch (Exception ignored) {
+                            }
+                        }
                     }
                     out.add(f);
                 } catch (Exception ignored) {

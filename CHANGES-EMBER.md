@@ -200,3 +200,201 @@ animations, dialog blur, and Light-theme rendering. Host tests above are
 layout arithmetic and source-structure checks, plus a compile/sign/align
 build — they are not device evidence.
 
+---
+
+# CHANGES-EMBER — second fresh-eyes pass
+
+Date: 15 Dec 2026. Scope: same rules as the first pass (smallest correct
+change, no redesign or new features, row order/visibility only, no commit,
+no push, no emulator, no keystore or build output left in the tree). The
+first-pass section above stands as written; nothing in it was redone. This
+section records only what the second read of the whole tree found beyond it.
+
+## Results at a glance
+
+- Baseline (tree as found, first-pass fixes in): TileMetricsTest 683
+  assertions passed; check-access.py 41 checks passed;
+  check-home-glass.py 24 checks passed; APK build OK (341,377 bytes,
+  signed, zipaligned).
+- After second-pass fixes: TileMetricsTest 683 assertions passed;
+  check-access.py 70 checks passed (29 new checks pin the fixes below);
+  check-home-glass.py 24 checks passed; APK build OK (341,377 bytes,
+  signed, zipaligned; dex confirmed to contain the new prefs helpers).
+- Negative probe: the extended check-access.py run against a pristine
+  baseline copy fails at the first new check (AssertionError, exit 1),
+  so the new pins discriminate instead of passing vacuously.
+
+## Fixes applied
+
+1. **Settings PIN lock bypassed via the kids-mode shortcut.** With
+   "Lock settings with PIN" on, the sidebar Settings entry correctly
+   routed through PIN verification, but `HomeActivity.enterKidsMode`
+   opened `SettingsActivity` directly when no kids apps were chosen yet —
+   no PIN asked. `SettingsActivity` now self-gates in `onCreate` (the
+   same pattern `LockActivity` already used): when the lock is on and no
+   verified entry is present it opens `MODE_VERIFY_SETTINGS` and
+   finishes. `PinActivity` marks its successful settings entry with
+   `verified=true` so the gate does not loop. The two existing checked
+   call sites behave as before.
+
+2. **A wrong-typed restored setting bricked the launcher.**
+   `BackupUtil` (hardened in the first pass) still let a backup store,
+   for example, `"kids_mode": "yes"` or `"icon_size": "abc"` as strings.
+   Every later read (`getBoolean`, `getInt`, `getString`,
+   `getStringSet`) then threw `ClassCastException` — on the home build
+   path, so the launcher crash-looped until its data was cleared. Reads
+   in `HomePrefs`, `Theme`, and `PinStore` now go through small tolerant
+   helpers that return the same defaults on `ClassCastException`
+   (`FolderStore` and the JSON-list readers already caught broadly and
+   were left alone). A poisoned key now degrades to its default; all
+   other restored keys still apply. No backup-file schema was added, so
+   future keys need no table maintenance.
+
+3. **Opening a vanished app crashed instead of toasting.** `Apps.launch`
+   and the PIN-unlock launch in `PinActivity` called `startActivity`
+   unguarded; an app uninstalled (or made non-exported) after the grid
+   was built raised `ActivityNotFoundException`/`SecurityException` and
+   crashed the launcher. Both now catch and toast "Can't open …", and a
+   failed open no longer records a recent. `Apps.query` also skips
+   resolve results with a null `activityInfo` instead of dereferencing
+   it. (`BootReceiver` already wrapped its launch in try/catch.)
+
+4. **Moving the TV clock backwards extended the PIN re-lock window.**
+   `Apps.openApp` compared wall-clock idle time against the re-lock
+   limit, so a negative idle time (clock set back) counted as "recently
+   unlocked" indefinitely. Negative idle now re-asks for the PIN
+   (fail-safe one-line clamp). The first pass's wall-clock limitation
+   otherwise stands: a forwards jump already re-asked, and a proper
+   elapsed-realtime migration was not attempted.
+
+5. **One bad package entry dropped the whole folder.** The first pass
+   made folder parsing per-entry resilient, but inside a folder a single
+   non-string element in `apps` still threw and skipped the entire
+   folder — and the next save would then have persisted that loss.
+   App entries are now skipped individually.
+
+6. **Screens kept building rows after the base class finished them.**
+   The first pass made `BaseSidebarActivity` (and `LockActivity`) finish
+   on resume in kids mode, but subclass `onResume` methods continued
+   executing afterwards — rebuilding settings-style rows on a finishing
+   activity for at least a frame, and in `FolderActivity` dereferencing
+   views that the folder-PIN/`onNewIntent` finish path may never have
+   created. Every `BaseSidebarActivity` subclass now returns when
+   `isFinishing()` after `super.onResume()` (`FolderActivity` also
+   guards a null title view), and `BaseSidebarActivity.onResume` itself
+   returns when no sidebar content was set. This also covers the new
+   settings self-gate (fix 1) finishing in `onCreate`.
+
+7. **D-pad focus was lost after in-place row rebuilds.** `HomeActivity`,
+   `FolderActivity`, `LockActivity`, and `SettingsActivity` restore
+   focus after rebuilding their grids/rows; `ManageAppsActivity` (hide/
+   unhide, uninstalled-system-app callback), `SidebarCustomActivity`
+   (show/hide/move), and `NotificationsActivity` ("Clear all") rebuilt
+   with no restore, leaving focus on a detached row. All three now
+   capture the focused row index before rebuilding and restore it after
+   (the `LockActivity` pattern), including on `NotificationsActivity`'s
+   early-return paths via a small `restoreFocus` helper.
+
+8. **Wallpaper picker streams leaked when decoding threw.**
+   `SettingsActivity.saveWallpaper` closed its two input streams only on
+   the success path. Both decodes now close in `finally` (the output
+   stream already did, since the first pass).
+
+9. **Queued PIN submit could fire after the PIN screen was destroyed.**
+   The 220 ms delayed submit in `PinActivity` was never cancelled;
+   `onDestroy` now removes pending callbacks. (Back during the window
+   already shrank the PIN to a no-op submit; this closes the remaining
+   destroy paths.)
+
+10. **README still advertised "Sleep TV"** after the first pass relabeled
+    the row "Shut down TV". README wording corrected (disclosed
+    documentation fix; the historical BUILD_NOTES entry was left as
+    history).
+
+11. **Tests extended.** `tests/check-access.py` gained 29 source-level
+    checks pinning fixes 1–10 (settings self-gate and verified entry,
+    finishing guards in all seven sidebar subclasses, tolerant prefs
+    helpers in all three prefs classes, launch guards, relock clamp,
+    per-app folder parsing, focus restore, stream closes, queued-submit
+    cancellation, README label). 41 checks became 70 checks, all
+    passing; the negative probe above confirms they fail on the
+    pre-fix tree.
+
+## Found, not fixed (with mechanism)
+
+New in this pass; the first-pass "Found, not fixed" list still stands as
+written there and is not repeated.
+
+- **Boot app ignores the app PIN.** `BootReceiver` launches the chosen
+  boot app directly with no PIN or re-lock check, so a PIN-locked app
+  chosen as the boot app opens at power-on without a PIN. Honoring the
+  lock from a broadcast receiver needs a product decision (silently skip
+  the boot launch when locked?) and still faces the Android 10+
+  background-activity-start limits noted in the first pass. Left.
+- **`Glass.wallpaper` drawable ignores alpha.** Its `setAlpha` (and
+  `setColorFilter`) are no-ops, so any framework alpha animation on a
+  view using this background would not fade it. No current screen
+  animates that alpha; fixing means storing the alpha and applying it
+  to the paint in `draw`. Cosmetic; left.
+- **`HomePrefs.getList` keeps a valid prefix on corrupt data.** If one
+  array element is non-string, the valid prefix is returned and the next
+  write persists only that prefix. Returning all-or-nothing would lose
+  the whole list on the next write instead; either way corrupt data
+  degrades. Left.
+- **`Theme.shapedIcon` never recycles its intermediate bitmap.** Native
+  memory is held until GC; icon counts are bounded by the app list.
+  Performance only; left.
+- **`TileMetrics.width` fit invariant breaks at absurd widths.** Width
+  clamps to at least 1 px, so at widths below the margins the
+  tiles-plus-margins fit property asserted in TileMetricsTest can fail.
+  Unreachable at TV panel widths; the test covers the realistic range.
+  Left.
+- **Sidebar clock is always 24-hour.** `Sidebar.tick` formats `HH:mm`
+  regardless of locale. Cosmetic; left.
+- **PIN lockout failure counter still trusts the wall clock** and the
+  PIN space/storage items from the first pass are unchanged by this
+  pass (the negative-idle clamp in fix 4 is the only clock change).
+
+## Verification (exact)
+
+Commands run on this machine (JDK 17 at /tmp/jdk17; Android SDK at
+~/Android/Sdk with build-tools 34.0.0 and platform android-34):
+
+- Baseline, before second-pass fixes: `bash tests/run-tests.sh` → 683
+  assertions passed; `python3 tests/check-access.py` → 41 checks passed;
+  `python3 tests/check-home-glass.py` → 24 checks passed; `./build-apk.sh`
+  in a /tmp copy with sibling sdk/jdk symlinks and a throwaway debug key →
+  BUILD OK, apksigner verify OK, zipalign OK, 341,377 bytes.
+- After fixes, in the real tree: `bash tests/run-tests.sh` → 683
+  assertions passed; `python3 tests/check-access.py` → 70 checks passed;
+  `python3 tests/check-home-glass.py` → 24 checks passed.
+- Negative probe: the extended check-access.py against the pristine
+  baseline copy in /tmp fails with AssertionError (exit 1) at the first
+  new check, confirming the pins bite.
+- After fixes, APK rebuilt the same /tmp way → BUILD OK, verify OK,
+  zipalign OK, 341,377 bytes (identical total size by coincidence of
+  zipalign padding; md5 differs from baseline). The built dex contains
+  the new `prefStringSet`/`prefBool` helper names (absent in the
+  baseline dex), contains "Shut down TV" once, and contains no
+  "Sleep TV" string.
+- Build artifacts and the throwaway keystore exist only under /tmp. The
+  repo tree contains no build output and no keystore (verified by
+  listing). Nothing was committed.
+
+## Unverified plainly
+
+Everything that needs an Android runtime is unverified: no emulator was
+started (per instructions) and no TV was available. Specifically
+unverified for this pass: the settings self-gate redirecting to the PIN
+pad on device (including from the kids-mode shortcut) with no loop;
+focus visibility for one frame during the finishing-guard change;
+wrong-typed backup restore no longer crash-looping on device (the host
+cannot run real SharedPreferences — android.jar stubs only, so this is
+pinned at source level, not executed); stale-tile "Can't open" toast;
+backwards-clock PIN prompt; focus position after hide/show/clear-all
+rebuilds with a real remote; folder containing a corrupt entry still
+showing its other apps; wallpaper picking from a device file provider.
+Host tests are layout arithmetic and source-structure checks, plus a
+compile/sign/align build — they are not device evidence. The first
+pass's unverified list also still applies.
+

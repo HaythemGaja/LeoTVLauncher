@@ -31,6 +31,7 @@ public class Apps {
             Intent q = new Intent(Intent.ACTION_MAIN);
             q.addCategory(cat);
             for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+                if (ri.activityInfo == null) continue;
                 String pkg = ri.activityInfo.packageName;
                 if (pkg.equals(c.getPackageName()) || !seen.add(pkg)) continue;
                 AppEntry e = new AppEntry();
@@ -69,7 +70,8 @@ public class Apps {
         if (locked) {
             int mins = HomePrefs.relockMinutes(a);
             long idle = System.currentTimeMillis() - HomePrefs.lastUnlock(a);
-            if (mins <= 0 || idle > mins * 60000L) {
+            // A backwards clock jump must re-ask for the PIN, not extend the window.
+            if (mins <= 0 || idle < 0 || idle > mins * 60000L) {
                 Intent i = new Intent(a, PinActivity.class);
                 i.putExtra("mode", PinActivity.MODE_UNLOCK);
                 i.putExtra("pkg", e.pkg);
@@ -86,7 +88,12 @@ public class Apps {
         Intent launch = a.getPackageManager().getLaunchIntentForPackage(e.pkg);
         if (launch == null) launch = a.getPackageManager().getLeanbackLaunchIntentForPackage(e.pkg);
         if (launch != null) {
-            a.startActivity(launch);
+            try {
+                a.startActivity(launch);
+            } catch (Exception ex) {
+                Toast.makeText(a, "Can't open " + e.label, Toast.LENGTH_SHORT).show();
+                return;
+            }
             HomePrefs.pushRecent(a, e.pkg);
         } else {
             Toast.makeText(a, "Can't open " + e.label, Toast.LENGTH_SHORT).show();

@@ -54,6 +54,16 @@ public class SettingsActivity extends BaseSidebarActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Self-gate like LockActivity: callers must not be trusted to route through
+        // the PIN first (the kids-mode shortcut opened Settings directly).
+        if (HomePrefs.settingsLocked(this) && PinStore.hasPin(this)
+                && !getIntent().getBooleanExtra("verified", false)) {
+            Intent i = new Intent(this, PinActivity.class);
+            i.putExtra("mode", PinActivity.MODE_VERIFY_SETTINGS);
+            startActivity(i);
+            finish();
+            return;
+        }
         setSidebarContent(R.layout.activity_settings);
         rows = findViewById(R.id.settings_rows);
         if (savedInstanceState != null)
@@ -63,6 +73,7 @@ public class SettingsActivity extends BaseSidebarActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (isFinishing()) return;
         theme = Theme.applyBase(this, (TextView) findViewById(R.id.settings_title));
         buildRows();
         rows.post(
@@ -837,15 +848,22 @@ public class SettingsActivity extends BaseSidebarActivity {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;
             InputStream in1 = getContentResolver().openInputStream(uri);
-            BitmapFactory.decodeStream(in1, null, o);
-            if (in1 != null) in1.close();
+            try {
+                BitmapFactory.decodeStream(in1, null, o);
+            } finally {
+                if (in1 != null) in1.close();
+            }
             int sample = 1;
             while (Math.max(o.outWidth, o.outHeight) / sample > 1920) sample *= 2;
             o.inJustDecodeBounds = false;
             o.inSampleSize = sample;
             InputStream in2 = getContentResolver().openInputStream(uri);
-            Bitmap b = BitmapFactory.decodeStream(in2, null, o);
-            if (in2 != null) in2.close();
+            Bitmap b;
+            try {
+                b = BitmapFactory.decodeStream(in2, null, o);
+            } finally {
+                if (in2 != null) in2.close();
+            }
             if (b == null) return false;
             FileOutputStream fos = new FileOutputStream(new File(getFilesDir(), "wallpaper.jpg"));
             boolean saved;
