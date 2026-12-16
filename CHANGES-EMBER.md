@@ -596,3 +596,216 @@ auto-created keystore updating an existing install; visuals and focus
 behavior after every fix. Earlier passes' unverified lists also still
 apply.
 
+---
+
+# CHANGES-EMBER — fourth pass (32-bit performance, D-pad accessibility)
+
+Date: 15 Dec 2026. Scope: NEW theme only — measurable waste on 32-bit TV
+hardware and unreachable/invisible D-pad controls. Passes 1–3 above stand
+and were not redone. Same rules: evidence before fix, smallest correct
+change, no redesign or new features, row order/visibility only, no commit,
+no push, no emulator, no keystore or build output left in the tree.
+Evidence counts below are static call-site traces from the pre-fix source
+(model library: 120 launchable apps, 4 folders; counts scale linearly).
+
+## Results at a glance
+
+- Baseline (tree as found): TileMetricsTest 683 assertions passed;
+  check-access.py 90 checks passed; check-home-glass.py 24 checks passed.
+- After fixes: TileMetricsTest 683 assertions passed; check-access.py
+  126 checks passed (36 new pins); check-home-glass.py 24 checks passed;
+  APK build in a clean /tmp-style copy OK (345,473 bytes, signed CN=Android
+  Debug, zipaligned; dex contains the new cache/fingerprint members).
+- Negative probe: the extended check-access.py against a pristine
+  pre-pass-4 copy fails with AssertionError (exit 1) at the first new
+  check, so the new pins bite.
+
+## Fixes applied
+
+1. **Preferences JSON re-parsed per app/tile in every grid build.**
+   Evidence (120-app model, one Home-branch `buildGrid`): `folderOf()`
+   called ~248 times and each call fully re-parsed `folders_json`
+   (`FolderStore.getFolders` → `JSONArray` + per-folder `JSONObject`);
+   `HomePrefs.isFav()` per catalog entry re-parsed `fav_order` 120 times;
+   `HomePrefs.displayLabel()` → `customLabel()` re-parsed `custom_labels`
+   once per tile (120 times); `ManageAppsActivity`/`LockActivity` copied
+   the whole hidden/locked sets once per row. `buildGrid` runs on every
+   resume, view switch, and every D-pad step in move mode, so this was
+   per-keypress churn on slow 32-bit CPUs. Fixes, all parse-once:
+   `FolderStore.getFolders` caches its parse keyed by the raw prefs string
+   (any write — `save()` or a backup restore — changes the raw value and
+   forces a re-parse) and hands callers deep copies, so rename/move/PIN
+   mutations can't pollute the cache (`synchronized`); `HomePrefs.
+   customLabel` caches its parsed `JSONObject` the same way (a rename
+   writes a new raw value); `HomeActivity.buildGrid` loads `fav_order`
+   once into a `HashSet` (the per-entry `isFav` loop is gone) and uses a
+   `HashSet` for the `app_order` repair loop instead of two linear
+   `contains` scans; `ManageAppsActivity` and `LockActivity` hoist their
+   hidden/locked sets out of the row loop. Full parses per Home build drop
+   from ~248 + 120 + 120 to at most one each (subsequent calls are a
+   raw-string compare plus small copies).
+
+2. **`Theme.shapedIcon` allocated two bitmaps per icon.**
+   Every non-banner tile (and every tile again on every rebuild, including
+   each move-mode step) created an intermediate bitmap, drew into it, then
+   allocated the output and copied clipped. It now draws the drawable
+   directly into the single output bitmap under the same clip path; the
+   clipped pixels are identical because the clip discards exactly the
+   pixels the copy used to discard. Bitmap allocations per icon: 2 → 1
+   (240 → 120 per 120-icon grid build). This also closes the pass-2
+   "intermediate never recycled" note by removing the intermediate.
+
+3. **`Theme.focusMotion` queried a system setting twice per focus change.**
+   Each `reducedMotion()` call reads prefs and then `Settings.Global.
+   ANIMATOR_DURATION_SCALE` (a binder call), and `focusMotion` runs on
+   every D-pad move over tiles, rows, tabs, and buttons. It now computes
+   the boolean once per focus change and reuses it for scale and duration.
+
+4. **`Glass.wallpaper` built three gradients on every draw.**
+   The root background of Home and every settings-style screen allocated a
+   `LinearGradient` + two `RadialGradient`s per `draw()` — i.e. per frame
+   through scrolls and focus animations. The shaders now cache by bounds
+   and light/dark theme and rebuild only when either changes; colors,
+   geometry, and draw order are unchanged (the pass-2 `setAlpha` no-op
+   note still stands; no screen animates that alpha).
+
+5. **App Lock toggle re-queried PackageManager and rebuilt every row.**
+   Trace: tap → `PinStore.setLocked` → `buildRows()` → `Apps.query(this)`
+   (two `queryIntentActivities` calls plus `loadIcon`/`loadBanner` for
+   every app) → inflate N rows → refocus by index. KidsSetup already
+   showed the in-tree alternative: `LockActivity` now flips the tapped
+   row's state text in place (same strings/colors), so a toggle tap costs
+   one prefs write and focus simply stays on the row.
+
+6. **Folder screen re-queried all apps on every grid build.**
+   `FolderActivity.buildGrid` called `Apps.query` unconditionally, and it
+   runs from `onResume`, the layout-change listener, and the
+   remove/uninstall callbacks — typically two full queries per screen
+   open. The catalog is now queried once and cached in a field, cleared
+   in `onResume` (so installs/uninstalls seen on return still refresh;
+   folder membership always comes fresh from `FolderStore`).
+
+7. **Home re-decoded the custom wallpaper bitmap on every resume.**
+   `reload()` → `applyWallpaper()` nulled the image and decoded
+   `wallpaper.jpg` (sampled to 1920px, ~8 MB native at ARGB_8888) on the
+   UI thread every time, even when the file hadn't changed. It now keeps
+   the decoded bitmap when `(lastModified, length)` match the file it was
+   decoded from and the view is still showing it. Disclosed edge: picking
+   a new image with the same byte length within the same mtime tick would
+   keep the old bitmap until the file changes again (the picker writes a
+   fresh file, and the consequence is only a stale wallpaper).
+
+8. **D-pad focus stranded when the focused tile disappeared, and on
+   empty screens.** Traces: (a) Home long-press → Hide → `buildGrid()`:
+   the hidden tile is gone, `buildGrid`'s restore asked `focusTile` for
+   its tag, the search missed, and nothing re-focused — unlike the
+   favorites toggle in the same menu, which explicitly re-focused.
+   `focusTile` now falls back to the first tile, or the current sidebar
+   item when the grid is empty, but only when nothing is focused (so it
+   can't steal focus from the sidebar/recent row). (b) Home
+   `onResume` only focused `grid.getChildAt(0)` when the grid was
+   non-empty; on empty Favorites/Recent/Folders views the first D-pad
+   press started with no focused view — it now focuses the sidebar item.
+   (c) `FolderActivity.buildGrid` restored focus only when the previous
+   tag still existed (removing the last app from a folder stranded
+   focus), and its `onResume` post did nothing for an empty folder; both
+   now fall back to the first tile, or the Rename button when empty.
+   (d) `NotificationsActivity`'s only row in the empty state ("No
+   notifications") is created with a null click listener, and
+   `UtilityRows` set `setFocusable(click != null)`, so the screen's
+   initial `requestFocus()` targeted a non-focusable view and silently
+   did nothing. Utility rows are now always focusable (clickable stays
+   gated on having a listener), so the informational row can hold focus;
+   this also gives that row a visible focused state.
+
+9. **Tests extended.** `tests/check-access.py` gained 36 source-level
+   checks pinning fixes 1–8 (both raw-keyed caches and their copy
+   helpers, the buildGrid no-`isFav` segment, per-row set hoists, the
+   in-place toggle segment with no rebuild/index-refocus, single-bitmap
+   `shapedIcon`, one `reducedMotion` query in `focusMotion`, the Glass
+   shader cache guard, the Folder catalog cache lifecycle, the wallpaper
+   fingerprint, and all three focus fallbacks). 90 checks became 126,
+   all passing; the negative probe above confirms they fail pre-fix.
+
+## Found, not fixed (with mechanism)
+
+New in this pass; the pass 1–3 lists still stand as written there.
+
+- **`Apps.query` loads a banner for every app even where it's never
+  read.** `loadBanner` + `getApplicationBanner` run per app per query,
+  but only `AppTiles` (Home/Folder tiles) reads `AppEntry.banner`;
+  Lock/Manage/Kids/Settings-boot/AutoFolders discard it. Skipping it
+  needs a query variant threaded through six call sites; fixes 5–6 cut
+  the query frequency on the worst screens. Left as a cleanup, not a
+  defect: results are correct, just loaded needlessly.
+- **PIN pad buttons are not D-pad-focusable (by design).** The arrow
+  buttons set `setFocusable(false)` because `dispatchKeyEvent` captures
+  remote arrows as PIN digits; the screen intentionally has no input-
+  focusable view. The buttons stay clickable with content descriptions
+  for touch/switch access. Making them focusable gains nothing for the
+  remote (arrows still enter digits) and risks a visible focus stop that
+  does nothing. Left.
+- **Zero-app edge screens have no initial-focus fallback.** Lock/Kids/
+  Manage initial-focus posts are guarded on `childCount > 0` with no
+  fallback to their buttons/sidebar. Reachable only when the TV has no
+  launchable apps at all; the buttons/sidebar remain in the tree and
+  Back still exits. Left (fix 8 covers the realistic empty-Home/empty-
+  Folder/empty-Notifications states).
+
+## Verification (exact)
+
+Commands run on this machine (JDK 17 at ~/jdks/jdk17; Android SDK at
+~/Android/Sdk with build-tools 34.0.0 and platform android-34). Note:
+this machine's /tmp has a per-user quota that made `javac` under
+`tests/run-tests.sh` fail with "Disk quota exceeded", so test runs used
+`TMPDIR=$HOME/pass4-work/tmp` (the script's `mktemp -d` honors TMPDIR);
+test contents are unchanged.
+
+- Baseline, before fixes: `bash tests/run-tests.sh` → 683 assertions
+  passed; `python3 tests/check-access.py` → 90 checks passed;
+  `python3 tests/check-home-glass.py` → 24 checks passed.
+- Evidence probe (throwaway script in ~/pass4-work, static counts from
+  pre-fix source): folderOf sites in Home build paths × loop counts
+  (~248 parses/Home buildGrid at 120 apps), isFav-in-loop 120, shapedIcon
+  `Bitmap.createBitmap` ×2/icon, `reducedMotion(v.getContext())` ×2 in
+  `focusMotion`, 3 gradient constructions per `Glass.draw()`,
+  UtilityRows `setFocusable(click != null)` vs the null-click
+  "No notifications" row, and the Hide handler lacking the `focusTile`
+  call the favorites handler has. Re-run after fixes: shapedIcon ×1,
+  focusMotion ×1, UtilityRows gate gone, Folder restore fallback present.
+- After fixes, in the real tree: `bash tests/run-tests.sh` (with the
+  TMPDIR note above) → 683 assertions passed; `python3
+  tests/check-access.py` → 126 checks passed; `python3
+  tests/check-home-glass.py` → 24 checks passed.
+- Negative probe: extended check-access.py copied into the pristine
+  pre-pass-4 tree fails with AssertionError (exit 1) at
+  `check('cachedRaw' in folderstore)`.
+- APK rebuilt in a clean copy under ~/pass4-work with only
+  `ANDROID_HOME`/`JAVA_HOME` set (keystore auto-created outside the repo
+  tree) → BUILD OK, apksigner verify OK (CN=Android Debug), zipalign OK,
+  345,473 bytes. The built dex contains `cachedRaw`, `copyFolders`,
+  `cachedLabelsRaw`, `shaderW`, `rebuildShaders`, and `wallpaperStamp`.
+- Diff scope vs the pristine copy: 9 source files changed
+  (FolderStore, HomePrefs, HomeActivity, Theme, Glass, LockActivity,
+  FolderActivity, ManageAppsActivity, UtilityRows) plus
+  tests/check-access.py and this file. The repo tree contains no build
+  output and no keystore (verified by listing). Nothing was committed.
+
+## Unverified plainly
+
+Everything that needs an Android runtime is unverified: no emulator was
+started (per instructions) and no TV was available. Specifically
+unverified for this pass: actual frame-time/memory improvement on
+32-bit hardware (counts are static, not measured on device); the prefs
+caches against real SharedPreferences (host android.jar is stub-only —
+pinned at source level, invalidation argued from the raw-string key);
+`shapedIcon` pixel equivalence with adaptive/maskable icons on device;
+Glass shader reuse across rotation/resize (rebuild-on-bounds-change is
+by construction); in-place App Lock row text/color on device; Folder
+catalog freshness if an app changes while the folder screen stays open
+(it refreshes on resume by construction); the wallpaper fingerprint
+edge in fix 7; and every focus landing in fix 8 with a real remote
+(whether `getCurrentFocus()` reads null after a focused tile is
+detached, and focus visibility on the newly focusable informational
+row). Earlier passes' unverified lists also still apply.
+

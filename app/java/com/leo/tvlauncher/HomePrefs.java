@@ -180,9 +180,23 @@ public class HomePrefs {
     }
 
     // --- Custom app labels (rename) ---
+    // displayLabel() runs per tile during grid builds; cache the parsed object
+    // keyed by its raw string so N tiles cost one parse, not N. A rename writes
+    // a new raw value, which forces the next read to re-parse.
+    private static String cachedLabelsRaw;
+    private static JSONObject cachedLabels;
+
     public static String customLabel(Context c, String pkg) {
         try {
-            JSONObject o = new JSONObject(p(c).getString("custom_labels", "{}"));
+            String raw = p(c).getString("custom_labels", "{}");
+            JSONObject o;
+            if (raw != null && raw.equals(cachedLabelsRaw) && cachedLabels != null) {
+                o = cachedLabels;
+            } else {
+                o = new JSONObject(raw);
+                cachedLabelsRaw = raw;
+                cachedLabels = o;
+            }
             return o.isNull(pkg) ? null : o.optString(pkg, null);
         } catch (Exception e) {
             return null;

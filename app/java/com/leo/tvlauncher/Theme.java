@@ -231,12 +231,15 @@ public class Theme {
                     @Override
                     public void onFocusChange(View v, boolean focused) {
                         v.animate().cancel();
-                        float scale = focused && !reducedMotion(v.getContext()) ? focusedScale : 1f;
+                        // Once per focus change: reducedMotion() queries a system
+                        // setting (a binder call), and this runs on every D-pad move.
+                        boolean reduced = reducedMotion(v.getContext());
+                        float scale = focused && !reduced ? focusedScale : 1f;
                         v.animate()
                                 .scaleX(scale)
                                 .scaleY(scale)
                                 .translationZ(focused ? dp(v.getContext(), 6) : 0)
-                                .setDuration(reducedMotion(v.getContext()) ? 0 : 160)
+                                .setDuration(reduced ? 0 : 160)
                                 .start();
                     }
                 });
@@ -294,14 +297,10 @@ public class Theme {
         };
     }
 
-    /** Clip an app icon to the chosen shape. */
+    /** Clip an app icon to the chosen shape. Draws straight into the output bitmap
+     *  (one allocation per icon instead of an intermediate plus the output); the
+     *  clipped pixels are identical to drawing unclipped then clipping a copy. */
     public static Bitmap shapedIcon(Drawable d, int sizePx, String shape) {
-        Bitmap src = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(src);
-        android.graphics.Rect oldBounds = new android.graphics.Rect(d.getBounds());
-        d.setBounds(0, 0, sizePx, sizePx);
-        d.draw(c);
-        d.setBounds(oldBounds);
         Bitmap out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
         Canvas c2 = new Canvas(out);
         Path p = new Path();
@@ -314,7 +313,10 @@ public class Theme {
             p.addRoundRect(new RectF(0, 0, s, s), s * 0.28f, s * 0.28f, Path.Direction.CW);
         }
         c2.clipPath(p);
-        c2.drawBitmap(src, 0, 0, null);
+        android.graphics.Rect oldBounds = new android.graphics.Rect(d.getBounds());
+        d.setBounds(0, 0, sizePx, sizePx);
+        d.draw(c2);
+        d.setBounds(oldBounds);
         return out;
     }
 }

@@ -25,6 +25,7 @@ import android.widget.Toast;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -63,6 +64,11 @@ public class HomeActivity extends Activity {
     private int measuredGridWidth = -1;
     private final Map<String, AppEntry> catalog = new HashMap<>();
     private String lastFocusedTag;
+    // Fingerprint of the wallpaper bitmap already decoded into wallpaperView:
+    // reload() runs on every resume, and re-decoding an unchanged ~8 MB bitmap
+    // on the UI thread each time is pure churn on 32-bit hardware.
+    private long wallpaperStamp = -1;
+    private long wallpaperLength = -1;
 
     private final Runnable clockTick =
             new Runnable() {
@@ -137,13 +143,17 @@ public class HomeActivity extends Activity {
         super.onResume();
         reload();
         clockTick.run();
-        // Focus the first tile so the D-pad works immediately.
+        // Focus the first tile so the D-pad works immediately. On an empty
+        // view (no favorites/recents/folders yet) focus the sidebar item
+        // instead, or the first D-pad press starts with nothing focused.
         grid.post(
                 new Runnable() {
                     @Override
                     public void run() {
-                        if (grid.getChildCount() > 0 && getCurrentFocus() == null) {
-                            grid.getChildAt(0).requestFocus();
+                        if (getCurrentFocus() == null) {
+                            if (grid.getChildCount() > 0) grid.getChildAt(0).requestFocus();
+                            else if (sidebar != null)
+                                sidebar.focusItem(Sidebar.idForView(currentView));
                         }
                     }
                 });
@@ -283,13 +293,30 @@ public class HomeActivity extends Activity {
     }
 
     private void applyWallpaper() {
+        if (!HomePrefs.wallpaperCustom(this)) {
+            wallpaperView.setImageDrawable(null);
+            wallpaperView.setVisibility(View.GONE);
+            return;
+        }
+        File f = new File(getFilesDir(), "wallpaper.jpg");
+        if (!f.exists()) {
+            wallpaperView.setImageDrawable(null);
+            wallpaperView.setVisibility(View.GONE);
+            return;
+        }
+        long stamp = f.lastModified();
+        long length = f.length();
+        if (wallpaperView.getVisibility() == View.VISIBLE
+                && stamp == wallpaperStamp
+                && length == wallpaperLength) {
+            return; // Same file as the bitmap already on screen; keep it.
+        }
         wallpaperView.setImageDrawable(null);
         wallpaperView.setVisibility(View.GONE);
-        if (!HomePrefs.wallpaperCustom(this)) return;
-        File f = new File(getFilesDir(), "wallpaper.jpg");
-        if (!f.exists()) return;
         Bitmap b = decodeSampled(f.getAbsolutePath(), 1920);
         if (b != null) {
+            wallpaperStamp = stamp;
+            wallpaperLength = length;
             wallpaperView.setImageBitmap(b);
             wallpaperView.setVisibility(View.VISIBLE);
         }
@@ -369,9 +396,12 @@ public class HomeActivity extends Activity {
 
         List<AppEntry> tiles = new ArrayList<>();
         Set<String> hidden = HomePrefs.hidden(this);
+        // Parse fav_order once per build; isFav() per entry re-parsed it N times.
+        List<String> favOrder = HomePrefs.favOrder(this);
+        Set<String> favSet = new HashSet<>(favOrder);
         Map<String, AppEntry> byPkg = new HashMap<>();
         for (AppEntry e : catalog.values()) {
-            e.favorite = HomePrefs.isFav(this, e.pkg);
+            e.favorite = favSet.contains(e.pkg);
             byPkg.put(e.pkg, e);
         }
         boolean kids = HomePrefs.kidsMode(this);
@@ -382,7 +412,7 @@ public class HomeActivity extends Activity {
                 if (e != null) tiles.add(e);
             }
         } else if (currentView == Sidebar.VIEW_FAVORITES) {
-            for (String pkg : HomePrefs.favOrder(this)) {
+            for (String pkg : favOrder) {
                 AppEntry e = byPkg.get(pkg);
                 if (e != null && !hidden.contains(pkg) && FolderStore.folderOf(this, pkg) == null) {
                     e.favorite = true;
@@ -406,7 +436,6 @@ public class HomeActivity extends Activity {
             }
         } else {
             // Home: favorites first, then folders, then the rest.
-            List<String> favOrder = HomePrefs.favOrder(this);
             for (String pkg : favOrder) {
                 AppEntry e = byPkg.get(pkg);
                 if (e != null && !hidden.contains(pkg) && FolderStore.folderOf(this, pkg) == null) {
@@ -424,13 +453,15 @@ public class HomeActivity extends Activity {
             }
 
             List<String> order = HomePrefs.getList(this, "app_order");
+            Set<String> orderSet = new HashSet<>(order);
             boolean orderChanged = false;
             for (AppEntry e : sortedCatalog()) {
                 if (!hidden.contains(e.pkg)
                         && FolderStore.folderOf(this, e.pkg) == null
-                        && !favOrder.contains(e.pkg)
-                        && !order.contains(e.pkg)) {
+                        && !favSet.contains(e.pkg)
+                        && !orderSet.contains(e.pkg)) {
                     order.add(e.pkg);
+                    orderSet.add(e.pkg);
                     orderChanged = true;
                 }
             }
@@ -440,7 +471,7 @@ public class HomeActivity extends Activity {
                 if (e != null
                         && !hidden.contains(pkg)
                         && FolderStore.folderOf(this, pkg) == null
-                        && !favOrder.contains(pkg)) {
+                        && !favSet.contains(pkg)) {
                     tiles.add(e);
                 }
             }
@@ -944,6 +975,17 @@ public class HomeActivity extends Activity {
                                 grid.getChildAt(i).requestFocus();
                                 return;
                             }
+                        }
+                        // Tag is gone (tile hidden/removed/uninstalled): land on
+                        // the first tile, or the sidebar item when the grid is
+                        // empty, instead of stranding the D-pad with no focus.
+                        // (The favorites toggle already called focusTile here;
+                        // the hide path relies on buildGrid's restore reaching
+                        // this same fallback.)
+                        if (getCurrentFocus() == null) {
+                            if (grid.getChildCount() > 0) grid.getChildAt(0).requestFocus();
+                            else if (sidebar != null)
+                                sidebar.focusItem(Sidebar.idForView(currentView));
                         }
                     }
                 });

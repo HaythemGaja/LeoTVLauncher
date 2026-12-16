@@ -26,10 +26,27 @@ public class FolderStore {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    public static List<Folder> getFolders(Context c) {
+    // folderOf()/get() are called per app/tile during grid builds; re-parsing the
+    // whole folders_json every time is the hot path. Cache the parse keyed by the
+    // raw string: any write (save() here, or a backup restore) changes the raw
+    // value and forces a re-parse. Callers get deep copies, so their mutations
+    // (rename/moveTo/setPin) cannot pollute the cache.
+    private static String cachedRaw;
+    private static List<Folder> cachedFolders;
+
+    public static synchronized List<Folder> getFolders(Context c) {
+        String raw;
+        try {
+            raw = prefs(c).getString(KEY, "[]");
+        } catch (Exception ignored) {
+            return new ArrayList<>();
+        }
+        if (raw != null && raw.equals(cachedRaw) && cachedFolders != null) {
+            return copyFolders(cachedFolders);
+        }
         List<Folder> out = new ArrayList<>();
         try {
-            JSONArray arr = new JSONArray(prefs(c).getString(KEY, "[]"));
+            JSONArray arr = new JSONArray(raw);
             for (int i = 0; i < arr.length(); i++) {
                 try {
                     JSONObject o = arr.getJSONObject(i);
@@ -52,6 +69,21 @@ public class FolderStore {
                 }
             }
         } catch (Exception ignored) {
+        }
+        cachedRaw = raw;
+        cachedFolders = copyFolders(out);
+        return out;
+    }
+
+    private static List<Folder> copyFolders(List<Folder> src) {
+        List<Folder> out = new ArrayList<>(src.size());
+        for (Folder f : src) {
+            Folder copy = new Folder();
+            copy.id = f.id;
+            copy.name = f.name;
+            copy.pin = f.pin;
+            copy.apps = new ArrayList<>(f.apps);
+            out.add(copy);
         }
         return out;
     }

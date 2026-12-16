@@ -25,6 +25,8 @@ public class FolderActivity extends BaseSidebarActivity {
     private Theme theme;
     private int measuredGridWidth = -1;
     private String lastFocusedPkg;
+    // Installed-apps catalog, queried once per resume (see buildGrid).
+    private Map<String, AppEntry> catalog;
 
     @Override
     protected String sidebarSelectedId() {
@@ -118,11 +120,14 @@ public class FolderActivity extends BaseSidebarActivity {
         theme = Theme.applyBase(this, titleView);
         subtitleView.setTextColor(theme.text2);
         titleView.setText(f.name);
+        catalog = null; // Fresh PackageManager query once per resume, below.
         buildGrid(f);
         grid.post(new Runnable() {
             @Override public void run() {
-                if (grid.getChildCount() > 0 && getCurrentFocus() == null) {
-                    grid.getChildAt(0).requestFocus();
+                if (getCurrentFocus() == null) {
+                    if (grid.getChildCount() > 0) grid.getChildAt(0).requestFocus();
+                    // Empty folder: focus a real button, or D-pad starts nowhere.
+                    else findViewById(R.id.btn_rename).requestFocus();
                 }
             }
         });
@@ -139,8 +144,15 @@ public class FolderActivity extends BaseSidebarActivity {
         int cols = AppTiles.columns(this, grid);
         grid.setColumnCount(cols);
 
-        Map<String, AppEntry> byPkg = new HashMap<>();
-        for (AppEntry e : Apps.query(this)) byPkg.put(e.pkg, e);
+        // Query once, then reuse: buildGrid also runs from the layout listener
+        // and from remove/uninstall callbacks, where a full re-query per build
+        // (two PackageManager queries + icon/banner loads for every app) is waste.
+        // onResume clears the cache, so installs/uninstalls still show up.
+        if (catalog == null) {
+            catalog = new HashMap<>();
+            for (AppEntry e : Apps.query(this)) catalog.put(e.pkg, e);
+        }
+        Map<String, AppEntry> byPkg = catalog;
         List<AppEntry> apps = new ArrayList<>();
         for (String pkg : f.apps) {
             AppEntry e = byPkg.get(pkg);
@@ -172,7 +184,15 @@ public class FolderActivity extends BaseSidebarActivity {
             grid.addView(v);
         }
         View previous = restore == null ? null : grid.findViewWithTag(restore);
-        if (previous != null) previous.requestFocus();
+        if (previous != null) {
+            previous.requestFocus();
+        } else if (getCurrentFocus() == null) {
+            // The focused tile was just removed (e.g. last app taken out of the
+            // folder): land on the first tile, or the Rename button when empty,
+            // instead of leaving the D-pad with no focused view.
+            if (grid.getChildCount() > 0) grid.getChildAt(0).requestFocus();
+            else findViewById(R.id.btn_rename).requestFocus();
+        }
     }
 
     private void showAppMenu(final AppEntry e) {

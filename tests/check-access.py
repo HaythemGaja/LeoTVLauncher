@@ -152,4 +152,68 @@ check('error: Android SDK build-tools 34.0.0 not found' in buildsh)
 check('System → Notification access' in readme)
 check('General → Notification access' not in readme)
 check('ANDROID_HOME' in readme)
+# --- Fourth pass (32-bit performance, D-pad accessibility) ---
+# folders_json is parsed once and served from a raw-keyed cache (deep copies),
+# instead of a full JSONArray parse inside every folderOf()/get() call.
+check('cachedRaw' in folderstore)
+check('copyFolders' in folderstore)
+check('synchronized List<Folder> getFolders' in folderstore)
+# custom_labels is parsed once, not once per tile via displayLabel().
+check('cachedLabelsRaw' in homeprefs)
+check('cachedLabels' in homeprefs)
+# Home grid build: fav_order parsed once per build (no per-entry isFav parse),
+# and set-based membership in the order-repair loop.
+check('favSet.contains(e.pkg)' in home)
+check('orderSet.contains(e.pkg)' in home)
+check('HomePrefs.isFav(this, e.pkg)' not in home[home.index('private void buildGrid'):home.index('private String tileTag')])
+# Manage apps / App Lock rows: hidden/locked sets read once, not copied per row.
+manage = (java / 'ManageAppsActivity.java').read_text()
+check('hiddenSet.contains(e.pkg)' in manage)
+check('lockedSet.contains(e.pkg)' in manage)
+locksrc = (java / 'LockActivity.java').read_text()
+check('lockedSet.contains(e.pkg)' in locksrc)
+# App Lock toggle updates its row in place; it must not rebuild (which
+# re-queried PackageManager) or restore focus by index on every tap.
+lseg3 = locksrc[locksrc.index('v.setOnClickListener'):locksrc.index('rows.addView(v);')]
+check('view.findViewById(R.id.lock_state)' in lseg3)
+check('buildRows();' not in lseg3)
+check('rows.getChildAt(idx)' not in locksrc)
+# shapedIcon allocates one bitmap per icon (draws clipped, no intermediate).
+tseg = theme[theme.index('public static Bitmap shapedIcon'):]
+check(tseg.count('Bitmap.createBitmap') == 1)
+check('Bitmap src' not in tseg)
+check('drawBitmap(src' not in tseg)
+check('d.draw(c2)' in tseg)
+# focusMotion queries the system animator setting once per focus change.
+fmseg = theme[theme.index('public static void focusMotion'):theme.index('/** Palette')]
+check(fmseg.count('reducedMotion(v.getContext())') == 1)
+check('boolean reduced = reducedMotion' in fmseg)
+# Glass wallpaper gradients are cached by bounds/theme, not rebuilt per draw.
+glass = (java / 'Glass.java').read_text()
+check('shaderW' in glass)
+check('rebuildShaders' in glass)
+check('(int) w != shaderW' in glass)
+# Folder screen queries PackageManager once per resume, not once per build.
+check('catalog == null' in folder)
+check('catalog = null' in folder[folder.index('protected void onResume'):])
+check('Map<String, AppEntry> byPkg = catalog;' in folder)
+# An unchanged wallpaper file is not re-decoded on every resume.
+wseg2 = home[home.index('private void applyWallpaper'):home.index('static Bitmap decodeSampled')]
+check('lastModified()' in wseg2)
+check('wallpaperStamp' in wseg2)
+check('wallpaperView.getVisibility() == View.VISIBLE' in wseg2)
+# D-pad: a vanished focused tile lands on the first tile (or the sidebar item
+# when the grid is empty) instead of stranding focus entirely.
+ftseg = home[home.index('private void focusTile'):]
+check('grid.getChildAt(0).requestFocus()' in ftseg)
+check('sidebar.focusItem(Sidebar.idForView(currentView))' in ftseg)
+check('sidebar.focusItem(Sidebar.idForView(currentView))' in home[home.index('protected void onResume'):home.index('private void reload')])
+# Folder screen: same fallback, to the Rename button when the folder is empty.
+check('R.id.btn_rename' in folder[folder.index('private void buildGrid'):])
+# Utility rows are focusable even without a click listener, so the
+# informational "No notifications" row can hold initial focus.
+util = (java / 'UtilityRows.java').read_text()
+check('row.setFocusable(true)' in util)
+check('setFocusable(click != null)' not in util)
+check('row.setClickable(click != null)' in util)
 print(f'Access audit: {checks} source-level checks passed')

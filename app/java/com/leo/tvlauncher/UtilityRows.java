@@ -26,7 +26,11 @@ public final class UtilityRows {
         int p = Theme.dp(c, 16);
         row.setPadding(p, p, p, p);
         row.setBackground(Theme.tileBackground(c, t));
-        row.setFocusable(click != null);
+        // Always focusable, even for informational rows (click == null, e.g.
+        // "No notifications"): that row is the screen's initial-focus target,
+        // and requestFocus() on a non-focusable view silently does nothing,
+        // leaving the D-pad with no focused view. Clickable stays gated.
+        row.setFocusable(true);
         row.setClickable(click != null);
         if (click != null) row.setOnClickListener(click);
         if (icon != null) {

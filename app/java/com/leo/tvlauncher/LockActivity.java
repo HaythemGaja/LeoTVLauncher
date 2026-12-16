@@ -71,6 +71,7 @@ public class LockActivity extends Activity {
     private void buildRows() {
         rows.removeAllViews();
         List<AppEntry> apps = new ArrayList<>(Apps.query(this));
+        java.util.Set<String> lockedSet = PinStore.lockedApps(this);
         for (final AppEntry e : apps) {
             View v = inflater.inflate(R.layout.item_lock, rows, false);
             v.setFocusable(true);
@@ -79,13 +80,14 @@ public class LockActivity extends Activity {
             v.setBackground(Theme.tileBackground(this, theme));
             v.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View view) {
-                    int idx = rows.indexOfChild(view);
                     boolean locked = PinStore.lockedApps(LockActivity.this).contains(e.pkg);
                     PinStore.setLocked(LockActivity.this, e.pkg, !locked);
-                    buildRows();
-                    if (idx >= 0 && idx < rows.getChildCount()) {
-                        rows.getChildAt(idx).requestFocus();
-                    }
+                    // Update this row in place (the KidsSetup pattern): rebuilding
+                    // here re-queried PackageManager and re-inflated every row
+                    // on each toggle tap. Focus stays put either way.
+                    TextView state = view.findViewById(R.id.lock_state);
+                    state.setText(!locked ? "🔒 Locked" : "○ Unlocked");
+                    state.setTextColor(!locked ? theme.accent : theme.text2);
                 }
             });
             ImageView icon = v.findViewById(R.id.lock_icon);
@@ -95,7 +97,7 @@ public class LockActivity extends Activity {
             label.setTextColor(theme.text);
             if (e.icon != null) icon.setImageDrawable(e.icon);
             else icon.setImageDrawable(null);
-            boolean locked = PinStore.lockedApps(this).contains(e.pkg);
+            boolean locked = lockedSet.contains(e.pkg);
             state.setText(locked ? "\uD83D\uDD12 Locked" : "\u25CB Unlocked");
             state.setTextColor(locked ? theme.accent : theme.text2);
             rows.addView(v);

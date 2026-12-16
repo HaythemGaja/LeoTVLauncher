@@ -60,6 +60,10 @@ public class ManageAppsActivity extends BaseSidebarActivity {
         int focusIndex = rows.indexOfChild(getCurrentFocus());
         rows.removeAllViews();
         List<AppEntry> apps = Apps.query(this);
+        // Hoisted out of the row loop: each read copies the whole set.
+        java.util.Set<String> hiddenSet = HomePrefs.hidden(this);
+        java.util.Set<String> lockedSet =
+                PinStore.hasPin(this) ? PinStore.lockedApps(this) : java.util.Collections.emptySet();
         for (final AppEntry e : apps) {
             View v = inflater.inflate(R.layout.item_lock, rows, false);
             v.setFocusable(true);
@@ -76,9 +80,8 @@ public class ManageAppsActivity extends BaseSidebarActivity {
             label.setTextColor(theme.text);
             icon.setVisibility(View.VISIBLE);
             icon.setImageDrawable(e.icon);
-            boolean hidden = HomePrefs.hidden(this).contains(e.pkg);
-            boolean locked = PinStore.hasPin(this)
-                    && PinStore.lockedApps(this).contains(e.pkg);
+            boolean hidden = hiddenSet.contains(e.pkg);
+            boolean locked = lockedSet.contains(e.pkg);
             StringBuilder sb = new StringBuilder();
             if (locked) sb.append("🔒 ");
             if (hidden) sb.append("hidden");

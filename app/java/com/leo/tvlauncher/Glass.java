@@ -38,40 +38,59 @@ final class Glass {
     static Drawable wallpaper(Theme theme) {
         return new Drawable() {
             final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            // Gradients depend only on bounds + light/dark; rebuilding three of
+            // them on every draw churned allocations through scrolls/animations.
+            // Cache them and rebuild only when the bounds or theme change.
+            private int shaderW = -1, shaderH = -1;
+            private boolean shaderLight;
+            private Shader linear, radialA, radialB;
 
-            @Override
-            public void draw(Canvas canvas) {
-                float w = getBounds().width(), h = getBounds().height();
-                if (w <= 0 || h <= 0) return;
-                paint.setShader(
+            private void rebuildShaders(float w, float h) {
+                boolean lt = light(theme);
+                linear =
                         new LinearGradient(
                                 0,
                                 0,
                                 w,
                                 h,
-                                light(theme)
+                                lt
                                         ? new int[] {0xFFE2E8F0, 0xFFC9D0DF}
                                         : new int[] {0xFF191C26, 0xFF0D1017},
                                 null,
-                                Shader.TileMode.CLAMP));
-                canvas.drawRect(getBounds(), paint);
-                paint.setShader(
+                                Shader.TileMode.CLAMP);
+                radialA =
                         new RadialGradient(
                                 w * .78f,
                                 h * .15f,
                                 w * .65f,
-                                light(theme) ? 0x70B1BFE2 : 0x405D668C,
+                                lt ? 0x70B1BFE2 : 0x405D668C,
                                 0x00000000,
-                                Shader.TileMode.CLAMP));
-                canvas.drawRect(getBounds(), paint);
-                paint.setShader(
+                                Shader.TileMode.CLAMP);
+                radialB =
                         new RadialGradient(
                                 w * .35f,
                                 h * .95f,
                                 w * .55f,
-                                light(theme) ? 0x60C9B9D9 : 0x303E526E,
+                                lt ? 0x60C9B9D9 : 0x303E526E,
                                 0x00000000,
-                                Shader.TileMode.CLAMP));
+                                Shader.TileMode.CLAMP);
+                shaderW = (int) w;
+                shaderH = (int) h;
+                shaderLight = lt;
+            }
+
+            @Override
+            public void draw(Canvas canvas) {
+                float w = getBounds().width(), h = getBounds().height();
+                if (w <= 0 || h <= 0) return;
+                if ((int) w != shaderW || (int) h != shaderH || light(theme) != shaderLight) {
+                    rebuildShaders(w, h);
+                }
+                paint.setShader(linear);
+                canvas.drawRect(getBounds(), paint);
+                paint.setShader(radialA);
+                canvas.drawRect(getBounds(), paint);
+                paint.setShader(radialB);
                 canvas.drawRect(getBounds(), paint);
                 paint.setShader(null);
             }
